@@ -1,14 +1,16 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { jobsApi, type Job } from '@/entities/job';
 import { Toast, useToast } from '@/pages/recruiter-job';
+import { invalidateEntitlements, subscriptionRestriction } from '@/entities/subscription';
 import { EMPLOYMENT_TYPES, ENGLISH_LEVELS, GRADES, WORK_FORMATS, ApiError, humanize } from '@/shared/api';
 import { useBreakpoint } from '@/shared/lib/responsive';
 import { useT } from '@/shared/lib/useT';
 import { accent, danger, link, useTheme } from '@/shared/theme';
 import { Overlay, Txt } from '@/shared/ui';
 import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
+import { EntitlementSummary } from '@/widgets/entitlements';
 import { emptyJobForm, fromJob, toWriteInput, validateJobForm, type JobForm, type JobFormErrors } from '../model/jobForm';
 import { AiAssistCard } from './AiAssistCard';
 import { FieldBlock, FormCard, Input, PickChip, StepHeader } from './formUi';
@@ -24,7 +26,7 @@ import { FieldBlock, FormCard, Input, PickChip, StepHeader } from './formUi';
  * location (needs job_location_ids — nothing creates one; no free-text field
  * exists on the Job), pipeline-stages editor + templates (statuses are a fixed
  * server enum), hiring team + invite (no endpoint), "continue a draft" chips
- * (drafts are real jobs with published_at = null — they live in the jobs list).
+ * (drafts are inactive jobs with published_at = null and remain readable by owners).
  */
 export function RecruiterNewJobPage() {
   const { edit } = useLocalSearchParams<{ edit?: string }>();
@@ -42,6 +44,7 @@ export function RecruiterNewJobPage() {
   const [loading, setLoading] = useState(!!editId);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -52,7 +55,7 @@ export function RecruiterNewJobPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const j = await jobsApi.getJob(id);
+      const j = await jobsApi.getOwnedJob(id);
       if (!j) {
         setLoadError(tr('this job no longer exists.'));
         return;
@@ -60,7 +63,7 @@ export function RecruiterNewJobPage() {
       setExisting(j);
       setForm(fromJob(j));
     } catch (e) {
-      setLoadError(e instanceof ApiError ? e.message : tr('could not load the job. check your connection and retry.'));
+      setLoadError(e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('could not load the job. check your connection and retry.'));
     } finally {
       setLoading(false);
     }
@@ -75,10 +78,12 @@ export function RecruiterNewJobPage() {
     }
   }, [editId, loadExisting]);
 
-  const wasPublished = !!existing?.published_at;
+  const wasPublished = !!existing && existing.is_active !== false && (!!existing.published_at || existing.is_published === true);
+  const received = existing?.moderation_status != null;
+  const saveDisabled = submitting || received;
 
   const submit = async (publish: boolean) => {
-    if (submitting) return;
+    if (submitLock.current || received) return;
     const errs = validateJobForm(form);
     setErrors(errs);
     if (Object.keys(errs).length) {
@@ -86,13 +91,22 @@ export function RecruiterNewJobPage() {
       return;
     }
     setSubmitError(null);
+    submitLock.current = true;
     setSubmitting(true);
     try {
       const input = toWriteInput({ ...form, publish }, { wasPublished });
       const saved = existing ? await jobsApi.updateJob(existing.id, input) : await jobsApi.createJob(input);
+      invalidateEntitlements();
+      if (saved.moderation_status && saved.moderation_status !== 'approved') {
+        setExisting(saved);
+        setForm(fromJob(saved));
+        return;
+      }
       router.replace(`/recruiter/job/${saved.id}` as never);
     } catch (e) {
-      setSubmitError(e instanceof ApiError ? e.message : tr('could not save the job. check your connection and retry.'));
+      setSubmitError(e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('could not save the job. check your connection and retry.'));
+    } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
   };
@@ -106,7 +120,7 @@ export function RecruiterNewJobPage() {
     } catch (e) {
       setDeleting(false);
       setConfirmDelete(false);
-      toast.show(e instanceof ApiError ? e.message : tr('could not delete the job.'));
+      toast.show(e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('could not delete the job.'));
     }
   };
 
@@ -117,6 +131,12 @@ export function RecruiterNewJobPage() {
     <View style={{ flex: 1 }}>
       <ScreenScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={{ width: '100%', maxWidth: 880, alignSelf: 'center', paddingTop: 28, paddingHorizontal: gutter }}>
+          <EntitlementSummary context="b2b" />
+          {existing?.moderation_status && <View style={{ paddingVertical: 16, gap: 6 }}>
+            <Txt size={14} weight="700">{tr('Moderation')}: {tr(existing.moderation_status)}</Txt>
+            {existing.moderation_reason && <Txt size={13} color={t.mut}>{existing.moderation_reason}</Txt>}
+            <Txt size={13} color={t.mut}>{tr('received jobs are managed through moderation.')}</Txt>
+          </View>}
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
             <Pressable onPress={() => router.push('/recruiter/jobs' as never)} accessibilityRole="link">
               <Txt size={12} color={link}>{tr('jobs')}</Txt>
@@ -126,7 +146,7 @@ export function RecruiterNewJobPage() {
           </View>
           <Txt size={bp.isMobile ? 22 : 24} weight="700" ls={-0.03} style={{ marginTop: 8 }}>{title}</Txt>
           <Txt size={13} color={t.mut} style={{ marginTop: 4 }}>
-            {existing ? tr('changes go live as soon as you save.') : tr('a title and a description and you are live. everything is editable later.')}
+            {existing ? tr('Save your changes and check the job’s publication status.') : tr('Submit your job, then check its publication status.')}
           </Txt>
 
           {loading ? (
@@ -260,28 +280,28 @@ export function RecruiterNewJobPage() {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 20, flexWrap: 'wrap' }}>
                 {wasPublished ? (
                   <Pressable
-                    onPress={submitting ? undefined : () => void submit(true)}
+                    onPress={saveDisabled ? undefined : () => void submit(true)}
                     accessibilityRole="button"
-                    accessibilityState={{ disabled: submitting }}
-                    style={(s) => ({ backgroundColor: (s as { hovered?: boolean }).hovered && !submitting ? '#26272e' : '#141519', paddingVertical: 11, paddingHorizontal: 22, borderRadius: 10, opacity: submitting ? 0.6 : 1 })}
+                    accessibilityState={{ disabled: saveDisabled }}
+                    style={(s) => ({ backgroundColor: (s as { hovered?: boolean }).hovered && !saveDisabled ? '#26272e' : '#141519', paddingVertical: 11, paddingHorizontal: 22, borderRadius: 10, opacity: saveDisabled ? 0.6 : 1 })}
                   >
                     <Txt size={13.5} weight="600" color={accent}>{submitting ? tr('saving…') : tr('save changes')}</Txt>
                   </Pressable>
                 ) : (
                   <>
                     <Pressable
-                      onPress={submitting ? undefined : () => void submit(true)}
+                      onPress={saveDisabled ? undefined : () => void submit(true)}
                       accessibilityRole="button"
-                      accessibilityState={{ disabled: submitting }}
-                      style={(s) => ({ backgroundColor: (s as { hovered?: boolean }).hovered && !submitting ? '#26272e' : '#141519', paddingVertical: 11, paddingHorizontal: 22, borderRadius: 10, opacity: submitting ? 0.6 : 1 })}
+                      accessibilityState={{ disabled: saveDisabled }}
+                      style={(s) => ({ backgroundColor: (s as { hovered?: boolean }).hovered && !saveDisabled ? '#26272e' : '#141519', paddingVertical: 11, paddingHorizontal: 22, borderRadius: 10, opacity: saveDisabled ? 0.6 : 1 })}
                     >
-                      <Txt size={13.5} weight="600" color={accent}>{submitting ? tr('saving…') : tr('publish job')}</Txt>
+                      <Txt size={13.5} weight="600" color={accent}>{submitting ? tr('saving…') : tr('Submit job')}</Txt>
                     </Pressable>
                     <Pressable
-                      onPress={submitting ? undefined : () => void submit(false)}
+                      onPress={saveDisabled ? undefined : () => void submit(false)}
                       accessibilityRole="button"
-                      accessibilityState={{ disabled: submitting }}
-                      style={(s) => ({ borderWidth: 1, borderColor: (s as { hovered?: boolean }).hovered && !submitting ? t.ink : t.l15, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 18, backgroundColor: t.card, opacity: submitting ? 0.6 : 1 })}
+                      accessibilityState={{ disabled: saveDisabled }}
+                      style={(s) => ({ borderWidth: 1, borderColor: (s as { hovered?: boolean }).hovered && !saveDisabled ? t.ink : t.l15, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 18, backgroundColor: t.card, opacity: saveDisabled ? 0.6 : 1 })}
                     >
                       <Txt size={13.5} weight="600">{tr('save draft')}</Txt>
                     </Pressable>
@@ -289,7 +309,7 @@ export function RecruiterNewJobPage() {
                 )}
                 <Txt size={12.5} color={t.mut} style={{ flexShrink: 1 }}>
                   {wasPublished
-                    ? tr('this job is published — the publish date can no longer change.')
+                    ? tr('The publication date is already set and cannot be changed here.')
                     : tr('a draft is saved but hidden from seekers until you publish it.')}
                 </Txt>
               </View>

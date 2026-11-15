@@ -2,12 +2,15 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, View } from 'react-native';
 import { atsReportApi, type PostedJob } from '@/entities/ats-report';
+import { jobPublication } from '@/entities/job';
+import { subscriptionRestriction } from '@/entities/subscription';
 import { ApiError, pageFromUrl, type Paginated } from '@/shared/api';
 import { useBreakpoint } from '@/shared/lib/responsive';
 import { useT } from '@/shared/lib/useT';
 import { accent, link, useTheme } from '@/shared/theme';
 import { EmptyState, Txt } from '@/shared/ui';
 import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
+import { EntitlementSummary } from '@/widgets/entitlements';
 
 /**
  * Recruiter job list (recruiter.html "open jobs" card, lines 251–283, in the
@@ -35,7 +38,7 @@ export function RecruiterJobsPage() {
     try {
       setData(await atsReportApi.listPostedJobs(p));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : tr('could not load your jobs. check your connection and retry.'));
+      setError(e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('could not load your jobs. check your connection and retry.'));
     } finally {
       setLoading(false);
     }
@@ -55,6 +58,7 @@ export function RecruiterJobsPage() {
 
   return (
     <ScreenScrollView contentContainerStyle={{ paddingBottom: 26 }}>
+      <EntitlementSummary context="b2b" />
       <View style={{ paddingTop: 26, paddingHorizontal: gutter, flexDirection: 'row', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <View style={{ flex: 1, minWidth: 200 }}>
           <Txt size={bp.isMobile ? 22 : 24} weight="700" ls={-0.03}>{tr('jobs')}</Txt>
@@ -73,7 +77,7 @@ export function RecruiterJobsPage() {
 
       <View style={{ marginTop: 18, marginHorizontal: gutter, backgroundColor: t.card, borderWidth: 1, borderColor: t.l10, borderRadius: 14, overflow: 'hidden' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 18, borderBottomWidth: 1, borderBottomColor: t.l08 }}>
-          <Txt size={13} weight="700">{tr('open jobs')}</Txt>
+          <Txt size={13} weight="700">{tr('your jobs')}</Txt>
           {data ? (
             <Txt size={11} weight="700" mono style={{ marginLeft: 8, backgroundColor: t.chip, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 1 }}>
               {String(data.count)}
@@ -138,6 +142,7 @@ function JobRow({ job, onPress }: { job: PostedJob; onPress: () => void }) {
     >
       <View style={{ flex: 1, minWidth: 0 }}>
         <Txt size={13.5} weight="600">{job.title}</Txt>
+        {job.is_published !== undefined && <Txt size={11.5} color={t.mut}>{tr(jobPublication(job))}</Txt>}
         <Txt size={11.5} color={t.mut} style={{ marginTop: 2 }}>{job.text}</Txt>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>

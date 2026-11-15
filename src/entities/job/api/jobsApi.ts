@@ -1,4 +1,5 @@
 import { emptyPage, request, toPage, type AsyncTaskTicket, type Paginated } from '@/shared/api';
+import { normalizeJob, type JobResponse } from '../model/normalize';
 import type {
   Job,
   JobFiltersList,
@@ -24,8 +25,17 @@ export async function searchJobs(params: JobSearchParams): Promise<Paginated<Job
 
 /** GET /api/v1/jobs/{id}/ (spec §2.2) — public; null on 404. */
 export async function getJob(id: string): Promise<Job | null> {
+  return fetchJob(`/api/v1/jobs/${encodeURIComponent(id)}/`);
+}
+
+/** Organization-scoped owner detail, including hidden/draft/moderated jobs. */
+export async function getOwnedJob(id: string): Promise<Job | null> {
+  return fetchJob(`/api/v1/jobs/owned/${encodeURIComponent(id)}/`);
+}
+
+async function fetchJob(path: string): Promise<Job | null> {
   try {
-    return await request<Job>(`/api/v1/jobs/${id}/`);
+    return normalizeJob(await request<JobResponse>(path));
   } catch (e) {
     if ((e as { status?: number }).status === 404) return null;
     throw e;
@@ -77,12 +87,12 @@ function normalizeFiltersList(response: Record<string, unknown>): JobFiltersList
 
 /** POST /api/v1/jobs/ (spec §2.2, B2B). */
 export async function createJob(input: JobWriteInput): Promise<Job> {
-  return request<Job>('/api/v1/jobs/', { method: 'POST', body: input });
+  return normalizeJob(await request<JobResponse>('/api/v1/jobs/', { method: 'POST', body: input }));
 }
 
 /** PATCH /api/v1/jobs/{id}/ (spec §2.2, B2B). */
 export async function updateJob(id: string, patch: Partial<JobWriteInput>): Promise<Job> {
-  return request<Job>(`/api/v1/jobs/${id}/`, { method: 'PATCH', body: patch });
+  return normalizeJob(await request<JobResponse>(`/api/v1/jobs/${encodeURIComponent(id)}/`, { method: 'PATCH', body: patch }));
 }
 
 /** DELETE /api/v1/jobs/{id}/ (spec §2.2, B2B). */

@@ -13,7 +13,8 @@ import {
   type RecruiterStatus,
 } from '@/entities/applicant';
 import { candidatePoolApi, type CandidateProfile, type ProfileMatch } from '@/entities/candidate-pool';
-import { jobsApi, type Job } from '@/entities/job';
+import { jobPublication, jobsApi, type Job } from '@/entities/job';
+import { subscriptionRestriction } from '@/entities/subscription';
 import { ApiError, humanize, pageFromUrl } from '@/shared/api';
 import { useBreakpoint } from '@/shared/lib/responsive';
 import { useT } from '@/shared/lib/useT';
@@ -27,9 +28,8 @@ import { MoveModal, RejectModal } from './StatusModals';
 type View_ = 'list' | 'board';
 
 function jobLife(job: Job): { label: string; bg: string; color: string; dot: string | null } {
-  if (!job.published_at) return { label: 'draft', bg: '#FFFBEB', color: '#b45309', dot: null };
-  if (job.date_validthrough && new Date(job.date_validthrough).getTime() < Date.now()) return { label: 'expired', bg: '#ECE9E0', color: '#52525b', dot: null };
-  return { label: 'open', bg: '#DCF2E3', color: '#166534', dot: '#16a34a' };
+  const label = jobPublication(job);
+  return { label, bg: '#ECE9E0', color: '#52525b', dot: null };
 }
 
 /**
@@ -77,9 +77,9 @@ export function RecruiterJobPage() {
     setJobErr(null);
     setJob(undefined);
     try {
-      setJob(await jobsApi.getJob(jobId));
+      setJob(await jobsApi.getOwnedJob(jobId));
     } catch (e) {
-      setJobErr(e instanceof ApiError ? e.message : tr('could not load the job'));
+      setJobErr(e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('could not load the job'));
     }
   }, [jobId, tr]);
 
@@ -90,7 +90,7 @@ export function RecruiterJobPage() {
       const res = await applicantsApi.listApplicants(jobId, { page: p, search: q || undefined });
       setData(res);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : tr('could not load applicants. check your connection and retry.'));
+      setError(e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('could not load applicants. check your connection and retry.'));
     } finally {
       setLoading(false);
     }
@@ -122,7 +122,7 @@ export function RecruiterJobPage() {
         const m = await candidatePoolApi.matchProfilesForJob(jobId, 5);
         if (!cancelled) setMatches(m);
       } catch (e) {
-        if (!cancelled) setMatchErr(e instanceof ApiError ? e.message : tr('matches unavailable'));
+        if (!cancelled) setMatchErr(e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('matches unavailable'));
       }
     })();
     return () => { cancelled = true; };
@@ -154,7 +154,7 @@ export function RecruiterJobPage() {
       setSelId(a.id);
       await loadApplicants(page, query, true);
     } catch (e) {
-      setActErr(e instanceof ApiError ? e.message : tr('could not update the status'));
+      setActErr(e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('could not update the status'));
     } finally {
       setActing(false);
     }
@@ -172,7 +172,7 @@ export function RecruiterJobPage() {
       const p = await candidatePoolApi.getCandidateProfile(m.profile_id);
       setPeek((cur) => (cur && cur.match.profile_id === m.profile_id ? { ...cur, profile: p } : cur));
     } catch (e) {
-      setPeek((cur) => (cur && cur.match.profile_id === m.profile_id ? { ...cur, err: e instanceof ApiError ? e.message : tr('could not load the profile') } : cur));
+      setPeek((cur) => (cur && cur.match.profile_id === m.profile_id ? { ...cur, err: e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('could not load the profile') } : cur));
     }
   };
 
@@ -212,6 +212,8 @@ export function RecruiterJobPage() {
               </View>
             );
           })()}
+          {job.moderation_status && <Txt size={12} weight="600">{tr('Moderation')}: {tr(job.moderation_status)}</Txt>}
+          {job.moderation_reason && <Txt size={12} color={t.mut}>{job.moderation_reason}</Txt>}
           <Txt size={12} color={t.mut}>
             {[job.department, job.job_locations.map((l) => l.locality ?? l.country).filter(Boolean).join(', ') || (job.work_format ? humanize(String(job.work_format)) : null), job.date_posted ? `${tr('posted')} ${fmtDate(job.date_posted)}` : null]
               .filter(Boolean)
