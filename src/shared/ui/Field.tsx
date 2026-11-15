@@ -10,6 +10,8 @@ export interface FieldProps {
   secure?: boolean;
   inputMode?: TextInputProps['inputMode'];
   multiline?: boolean;
+  autoComplete?: TextInputProps['autoComplete'];
+  maxLength?: number;
   /** design inputs: chip-ish bg, radius 12, padding 12 14, font 14 */
   bg?: string;
   size?: number;
@@ -26,6 +28,8 @@ export function Field({
   secure = false,
   inputMode,
   multiline = false,
+  autoComplete,
+  maxLength,
   bg,
   size = 14,
   radius = 12,
@@ -46,6 +50,8 @@ export function Field({
       secureTextEntry={secure}
       inputMode={inputMode}
       multiline={multiline}
+      autoComplete={autoComplete}
+      maxLength={maxLength}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onSubmitEditing={onSubmitEditing}

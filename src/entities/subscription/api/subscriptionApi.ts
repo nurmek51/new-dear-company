@@ -1,6 +1,7 @@
 import { ApiError, request, toPage, type Paginated } from '@/shared/api';
 import type {
   CheckoutSession,
+  Entitlements,
   CreateCheckoutInput,
   FeatureUsage,
   Payment,
@@ -58,4 +59,9 @@ export async function listFeatureUsage(page = 1): Promise<Paginated<FeatureUsage
     query: { page },
   });
   return toPage(res);
+}
+
+/** C4: do not substitute package features or local counters when unavailable. */
+export function getEntitlements(user_type: 'b2c' | 'b2b'): Promise<Entitlements> {
+  return request(`${BASE}/entitlements/`, { query: { user_type } });
 }

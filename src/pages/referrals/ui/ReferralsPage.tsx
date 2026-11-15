@@ -3,12 +3,14 @@ import { ActivityIndicator, Linking, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { referralsApi, type ReferralProfileInput, type Referrer } from '@/entities/referral';
 import { useAuth } from '@/entities/user';
+import { invalidateEntitlements, subscriptionRestriction } from '@/entities/subscription';
 import { ApiError, type Paginated } from '@/shared/api';
 import { useBreakpoint } from '@/shared/lib/responsive';
 import { useT } from '@/shared/lib/useT';
 import { accent, useTheme } from '@/shared/theme';
 import { Btn, EmptyState, Field, Overlay, Txt } from '@/shared/ui';
 import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
+import { EntitlementSummary } from '@/widgets/entitlements';
 
 type Mode = 'need' | 'give';
 const blank: ReferralProfileInput = { display_name: '', company: '', roles: '', quote: '', telegram: '', linkedin: '' };
@@ -143,8 +145,14 @@ export function ReferralsPage() {
       const url = contactUrl(kind === 'telegram' ? contact.telegram_url : contact.linkedin_url, kind);
       if (!url) throw new Error(tr('contact link is unavailable'));
       await Linking.openURL(url);
+      invalidateEntitlements();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403 && (error.payload as { code?: string } | null)?.code === 'subscription_required') {
+      const restriction = subscriptionRestriction(error);
+      if (restriction) {
+        invalidateEntitlements();
+        setContactError(tr(restriction.message));
+        setPlusRequired(restriction.code === 'feature_not_included' || restriction.code === 'usage_limit_exceeded');
+      } else if (error instanceof ApiError && error.status === 403 && (error.payload as { code?: string } | null)?.code === 'subscription_required') {
         setPlusRequired(true);
       } else if (error instanceof ApiError && error.status === 404) {
         setContactError(tr('this referrer is no longer available'));
@@ -158,6 +166,7 @@ export function ReferralsPage() {
   return (
     <ScreenScrollView contentContainerStyle={{ paddingHorizontal: padding, paddingTop: bp.isMobile ? 24 : 30, paddingBottom: 64, gap: 22 }}>
       <View style={{ maxWidth: 880, gap: 12 }}>
+        <EntitlementSummary context="b2c" />
         <Txt size={bp.isMobile ? 30 : 46} weight="700" lh={1.05}>{tr('know someone inside?')}</Txt>
         <View style={{ alignSelf: 'flex-start', backgroundColor: accent, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 4 }}>
           <Txt size={bp.isMobile ? 28 : 43} weight="700" color="#141519">{tr('be someone inside')}</Txt>

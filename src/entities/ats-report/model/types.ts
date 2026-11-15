@@ -1,7 +1,8 @@
 import type { ApplicationStatus } from '@/shared/api';
+import type { Job } from '@/entities/job';
 
 /** GET /api/v1/ats/b2b-posted-jobs/ row (spec §4.2). */
-export interface PostedJob {
+export interface PostedJob extends Partial<Pick<Job, 'published_at' | 'date_validthrough' | 'moderation_status' | 'moderation_reason' | 'is_active' | 'is_published'>> {
   id: string;
   title: string;
   slug: string;

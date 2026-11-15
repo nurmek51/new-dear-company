@@ -10,8 +10,9 @@ export default function RecruiterLayout() {
   const user = useAuth((s) => s.user);
   const t = useTheme();
   const pathname = usePathname();
+  const isPricing = pathname === '/recruiter/pricing';
   const isOnboarding = pathname.startsWith('/recruiter/onboarding');
-  if (isOnboarding) return <Slot />;
+  if (isOnboarding || (isPricing && (status !== 'signedIn' || !isRecruiter(user)))) return <Slot />;
   if (status !== 'signedIn') return <Redirect href={'/sign-in?mode=recruiter' as never} />;
   if (!isRecruiter(user)) return <Redirect href={'/recruiter/onboarding' as never} />;
   return (

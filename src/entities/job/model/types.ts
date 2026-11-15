@@ -35,8 +35,15 @@ export interface JobLocation {
   country_iso?: string | null;
 }
 
+export type JobModerationStatus = 'pending' | 'review' | 'approved' | 'rejected';
+
 /** Full Job object from CRUD/retrieve endpoints (spec §2.1). */
 export interface Job {
+  /** C4: read-only, provided only by the authorized owner response. */
+  readonly moderation_status?: JobModerationStatus | null;
+  readonly moderation_reason?: string | null;
+  is_active?: boolean;
+  readonly is_published?: boolean;
   id: string;
   title: string;
   department: string | null;
@@ -172,6 +179,7 @@ export interface SearchQuery {
 
 /** Write payload for POST/PATCH /api/v1/jobs/ (recruiter). */
 export interface JobWriteInput {
+  is_active?: boolean;
   title: string;
   department?: string;
   description_text: string;

@@ -1,14 +1,19 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { authApi, normalizePhone, PHONE_ERROR, useAuth } from '@/entities/user';
+import { authApi, isRecruiter, isSeeker, normalizePhone, PHONE_ERROR, useAuth } from '@/entities/user';
 import { useOnboardingFlags } from '@/features/onboarding';
-import { ApiError } from '@/shared/api';
+import { ApiError, EMAIL_OTP_LOGIN_ENABLED } from '@/shared/api';
 import { useT } from '@/shared/lib/useT';
 import { link, useTheme } from '@/shared/theme';
 import { Txt } from '@/shared/ui';
-import { AuthCanvas, AuthCta, AuthField, CatMark, ErrorLine, Highlight, TextLink } from './AuthBits';
+import { AuthCanvas, AuthCta, AuthField, CatMark, ErrorLine, Highlight, OutlineBtn, TextLink } from './AuthBits';
 import { GoogleButton, googleSignInAvailable } from './GoogleButton';
+
+import { EmailOtpForm } from './EmailOtpForm';
+
+// Enable only after C1 is deployed and D4 migration/cutover is approved.
+const emailOtpEnabled = EMAIL_OTP_LOGIN_ENABLED;
 
 type Mode = 'signin' | 'register' | 'sent' | 'reset';
 
@@ -18,7 +23,7 @@ export function SignInPage() {
   const t = useTheme();
   const tr = useT();
   const router = useRouter();
-  const params = useLocalSearchParams<{ mode?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; offer?: string; auth?: string }>();
   const recruiter = params.mode === 'recruiter';
   const onboarded = useOnboardingFlags((s) => s.onboarded);
 
@@ -29,7 +34,7 @@ export function SignInPage() {
   const register = useAuth((s) => s.register);
   const signInGoogle = useAuth((s) => s.signInGoogle);
 
-  const [mode, setModeRaw] = useState<Mode>('signin');
+  const [mode, setModeRaw] = useState<Mode>(params.auth === 'register' ? 'register' : 'signin');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [pass, setPass] = useState('');
@@ -42,9 +47,15 @@ export function SignInPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const flow = useRef(0);
+  const registration = useRef<AbortController | null>(null);
   const setMode = useCallback(
     (m: Mode) => {
+      flow.current += 1;
+      registration.current?.abort();
       setModeRaw(m);
+      setPass('');
+      setPass2('');
       setLocalError(null);
       setNotice(null);
       clearError();
@@ -52,11 +63,18 @@ export function SignInPage() {
     [clearError],
   );
 
-  useEffect(() => () => clearError(), [clearError]);
+  useEffect(() => () => { flow.current += 1; registration.current?.abort(); clearError(); }, [clearError]);
 
   const goHome = useCallback(
-    () => router.replace((recruiter ? '/recruiter' : onboarded ? '/jobs' : '/onboarding') as never),
-    [recruiter, onboarded, router],
+    () => {
+      const account = useAuth.getState().user;
+      const employer = recruiter || (isRecruiter(account) && !isSeeker(account));
+      const offer = params.offer;
+      const allowed = employer ? ['employer_hiring_plus', 'employer_hiring_team'] : ['candidate_plus_monthly', 'candidate_plus_pass'];
+      router.replace((offer && allowed.includes(offer) ? `${employer ? '/recruiter/pricing' : '/plus'}?offer=${offer}`
+        : employer ? '/recruiter' : onboarded ? '/jobs' : '/onboarding') as never);
+    },
+    [recruiter, onboarded, router, params.offer],
   );
   const offline = tr('could not reach the server. check your connection and try again.');
   const failMsg = useCallback(
@@ -85,6 +103,8 @@ export function SignInPage() {
     }
     if (!registerReady) return;
     setLocalError(null);
+    const version = flow.current;
+    registration.current = new AbortController();
     const ok = await register({
       email: email.trim(),
       password1: pass,
@@ -93,8 +113,8 @@ export function SignInPage() {
       user_type: recruiter ? 'b2b' : 'b2c',
       ...(phone.trim() ? { phone_number: phone.trim() } : null),
       ...(recruiter ? { organization_name: orgName.trim(), designation: designation.trim(), organization_email: orgEmail.trim() } : null),
-    });
-    if (ok) setMode('sent');
+    }, registration.current.signal);
+    if (ok && version === flow.current) setMode('sent');
   }, [designation, email, name, orgEmail, orgName, pass, pass2, phone, recruiter, register, registerReady, setMode, submitting, tr]);
 
   const doResend = useCallback(async () => {
@@ -213,8 +233,9 @@ export function SignInPage() {
       {/* form */}
       <View style={{ gap: 10 }}>
         {mode === 'register' && <AuthField value={name} onChangeText={setName} placeholder={tr('your name')} />}
-        {showFields && <AuthField value={email} onChangeText={setEmail} placeholder={tr('email')} />}
-        {(mode === 'register' || (recruiter && mode === 'signin')) && (
+        {mode === 'signin' && emailOtpEnabled && <EmailOtpForm key={recruiter ? 'b2b' : 'b2c'} email={email} onEmailChange={setEmail} onSignedIn={goHome} />}
+        {showFields && !(mode === 'signin' && emailOtpEnabled) && <AuthField value={email} onChangeText={setEmail} placeholder={tr('email')} />}
+        {(mode === 'register' || (recruiter && mode === 'signin' && !emailOtpEnabled)) && (
           <>
             {mode === 'signin' && <Txt size={12} color={t.mut} align="center">{tr('or')}</Txt>}
             <AuthField value={phone} onChangeText={setPhone} placeholder={tr('phone number')} inputMode="tel" invalid={!!phoneError} />
@@ -222,7 +243,7 @@ export function SignInPage() {
             <Txt size={12} color={t.mut}>{tr('include the country code. + is added automatically.')}</Txt>
           </>
         )}
-        {(mode === 'signin' || mode === 'register') && (
+        {((mode === 'signin' && !emailOtpEnabled) || mode === 'register') && (
           <AuthField value={pass} onChangeText={setPass} placeholder={mode === 'register' ? tr('password (8+ characters)') : tr('password')} secure onSubmitEditing={mode === 'signin' ? doSignIn : undefined} />
         )}
         {mode === 'register' && (
@@ -246,7 +267,7 @@ export function SignInPage() {
           </Txt>
         ) : null}
 
-        {mode === 'signin' && <AuthCta label={submitting ? tr('signing in…') : tr('continue →')} enabled={signInReady} busy={submitting} onPress={doSignIn} />}
+        {mode === 'signin' && !emailOtpEnabled && <AuthCta label={submitting ? tr('signing in…') : tr('continue →')} enabled={signInReady} busy={submitting} onPress={doSignIn} />}
         {mode === 'register' && <AuthCta label={submitting ? tr('creating…') : tr('create account →')} enabled={registerReady} busy={submitting} onPress={doRegister} />}
         {mode === 'reset' && <AuthCta label={busy ? tr('sending…') : tr('send reset link →')} enabled={hasAt(email)} busy={busy} onPress={doReset} />}
         {mode === 'sent' && (
@@ -256,7 +277,9 @@ export function SignInPage() {
           </>
         )}
 
-        {mode === 'signin' && googleSignInAvailable && (
+        {mode !== 'signin' && <OutlineBtn label={tr('← back to sign in')} onPress={() => setMode('signin')} />}
+
+        {mode === 'signin' && !emailOtpEnabled && googleSignInAvailable && (
           <>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View style={{ flex: 1, height: 1, backgroundColor: t.chip }} />
@@ -278,13 +301,10 @@ export function SignInPage() {
               {tr('new here?')}
             </Txt>
             <TextLink label={tr('create an account')} onPress={() => setMode('register')} />
-            <Txt size={11.5} color={t.mut2} lh={1.5}>
-              ·
-            </Txt>
-            <TextLink label={tr('forgot password?')} onPress={() => setMode('reset')} />
+            {!emailOtpEnabled && <Txt size={11.5} color={t.mut2} lh={1.5}>·</Txt>}
+            {!emailOtpEnabled && <TextLink label={tr('forgot password?')} onPress={() => setMode('reset')} />}
           </View>
         )}
-        {mode !== 'signin' && <TextLink label={tr('← back to sign in')} onPress={() => setMode('signin')} />}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
           <Txt size={11.5} color={t.mut2} lh={1.5}>
             {recruiter ? tr('looking for a job instead?') : tr('hiring for a team?')}

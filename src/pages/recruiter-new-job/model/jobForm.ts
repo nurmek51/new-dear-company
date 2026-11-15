@@ -85,7 +85,7 @@ export function validateJobForm(f: JobForm): JobFormErrors {
   if (f.date_validthrough.trim()) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(f.date_validthrough.trim());
     const d = m ? new Date(`${f.date_validthrough.trim()}T23:59:59Z`) : null;
-    if (!m || !d || Number.isNaN(d.getTime())) e.date_validthrough = 'use YYYY-MM-DD';
+    if (!m || !d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== f.date_validthrough.trim()) e.date_validthrough = 'use YYYY-MM-DD';
     else if (d.getTime() < Date.now()) e.date_validthrough = 'that date is already in the past';
   }
   return e;
@@ -111,7 +111,10 @@ export function toWriteInput(f: JobForm, opts: { wasPublished: boolean; now?: Da
     date_validthrough: f.date_validthrough.trim() ? `${f.date_validthrough.trim()}T23:59:59Z` : null,
   };
   if (f.experience_required.trim()) out.experience_required = Number(f.experience_required);
-  if (!opts.wasPublished) out.published_at = f.publish ? now.toISOString() : null;
+  if (!opts.wasPublished) {
+    out.is_active = f.publish;
+    out.published_at = f.publish ? now.toISOString() : null;
+  }
   return out;
 }
 
@@ -132,7 +135,7 @@ export function fromJob(j: Job): JobForm {
     highlights: (j.highlights ?? []).join('\n'),
     auto_screening_questions: (j.auto_screening_questions ?? []).join('\n'),
     date_validthrough: j.date_validthrough ? j.date_validthrough.slice(0, 10) : '',
-    publish: !!j.published_at,
+    publish: j.is_active !== false && (!!j.published_at || j.is_published === true),
   };
 }
 

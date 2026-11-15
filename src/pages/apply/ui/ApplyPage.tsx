@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { applicationsApi, type CoverLetterDocument, type JobApplicationStatus, type ResumeDocument } from '@/entities/application';
 import { jobsApi, type Job } from '@/entities/job';
+import { invalidateEntitlements, subscriptionRestriction } from '@/entities/subscription';
 import { ApiError, errorMessageFrom } from '@/shared/api';
 import { useBreakpoint } from '@/shared/lib/responsive';
 import { useT } from '@/shared/lib/useT';
 import { accent, accentInk, danger, link, useTheme } from '@/shared/theme';
 import { Btn, Card, Txt } from '@/shared/ui';
 import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
+import { EntitlementSummary } from '@/widgets/entitlements';
 import { AppliedMark } from './AppliedMark';
 
 type Loaded = {
@@ -37,14 +39,15 @@ export function ApplyPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const alive = useRef(true);
+  const submitLock = useRef(false);
 
-  const failMsg = useCallback(
-    (e: unknown): string =>
-      e instanceof ApiError && e.isNetworkError
-        ? tr('could not reach the server. check your connection and try again.')
-        : errorMessageFrom((e as { payload?: unknown }).payload, (e as Error).message),
-    [tr],
-  );
+  const failMsg = useCallback((e: unknown): string => {
+    const restriction = subscriptionRestriction(e);
+    if (restriction) return tr(restriction.message);
+    if (e instanceof ApiError && e.isNetworkError) return tr('could not reach the server. check your connection and try again.');
+    return e instanceof Error ? errorMessageFrom((e as ApiError).payload, e.message)
+      : tr('could not reach the server. check your connection and try again.');
+  }, [tr]);
 
   const load = useCallback(async () => {
     if (!jobId) {
@@ -88,7 +91,8 @@ export function ApplyPage() {
   const chosenCover = data?.coverLetters.find((c) => c.id === coverId) ?? null;
 
   const submit = async () => {
-    if (!data || submitting) return;
+    if (!data || submitting || submitLock.current) return;
+    submitLock.current = true;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -98,10 +102,13 @@ export function ApplyPage() {
         cover_letter: chosenCover?.id,
         auto_apply: false,
       });
+      invalidateEntitlements();
       if (alive.current) setDone(true);
     } catch (e) {
+      invalidateEntitlements();
       if (alive.current) setSubmitError(failMsg(e));
     } finally {
+      submitLock.current = false;
       if (alive.current) setSubmitting(false);
     }
   };
@@ -149,6 +156,7 @@ export function ApplyPage() {
   return (
     <ScreenScrollView contentContainerStyle={{ paddingVertical: 26, paddingBottom: 44, paddingHorizontal: gutter }}>
       <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
+        <EntitlementSummary context="b2c" featureCode="job_application" />
         {/* header */}
         <View style={{ gap: 6 }}>
           <Txt size={13} color={t.mut2}>

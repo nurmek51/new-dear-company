@@ -45,11 +45,11 @@ describe('phone format', () => {
     expect(normalizePhone('81321323243')).toBe('+81321323243');
   });
 
-  it.each(['12345678', '1234567890123456', '++77001234567', '7+7001234567', '7700abc1234567', '0077001234567', '---', '+'])('rejects %s', (value) => {
+  it.each(['1', '1234567890123456', '123456789012345', '+123456789012345', '++77001234567', '7+7001234567', '7700abc1234567', '0077001234567', '---', '+'])('rejects %s', (value) => {
     expect(normalizePhone(value)).toBeNull();
   });
 
-  it.each(['123456789', '123456789012345'])('accepts the length boundary %s', (value) => {
+  it.each(['12', '12345678', '123456789', '12345678901234'])('accepts the length boundary %s', (value) => {
     expect(normalizePhone(value)).toBe(`+${value}`);
   });
 });

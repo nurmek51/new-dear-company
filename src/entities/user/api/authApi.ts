@@ -2,7 +2,7 @@ import { loadTokens, request, saveTokens, type TokenPair } from '@/shared/api';
 import type { ApiUser } from '../model/types';
 import { normalizePhone, PHONE_ERROR } from '../model/phone';
 
-interface AuthResponse extends TokenPair {
+export interface AuthResponse extends TokenPair {
   user: ApiUser;
   is_new_user?: boolean;
 }
@@ -33,13 +33,14 @@ export interface RegisterInput {
 }
 
 /** POST /api/v1/auth/registration/ (spec §1.1) → verification e-mail sent. */
-export async function register(input: RegisterInput): Promise<{ detail: string }> {
+export async function register(input: RegisterInput, signal?: AbortSignal): Promise<{ detail: string }> {
   const phone = normalizePhone(input.phone_number ?? '');
   if (phone === null) throw new Error(PHONE_ERROR);
   return request<{ detail: string }>('/api/v1/auth/registration/', {
     method: 'POST',
     anonymous: true,
     body: { ...input, phone_number: phone || undefined },
+    signal,
   });
 }
 
@@ -123,4 +124,26 @@ export async function loginWithGoogle(id_token: string): Promise<ApiUser> {
   });
   await saveTokens({ access: res.access, refresh: res.refresh });
   return res.user;
+}
+
+/** C1: requesting a challenge never persists a session. */
+export interface EmailLoginChallenge {
+  success: boolean;
+  message: string;
+  expires_in: number;
+  resend_after: number;
+}
+
+export function requestEmailLoginOtp(email: string, signal?: AbortSignal): Promise<EmailLoginChallenge> {
+  return request('/api/v1/auth/email-otp-login/request/', {
+    method: 'POST', anonymous: true, body: { email: email.trim() }, signal,
+  });
+}
+
+/** Return credentials to the store; only the still-active flow may commit them. */
+export function verifyEmailLoginOtp(email: string, otp: string, signal?: AbortSignal): Promise<AuthResponse> {
+  if (!/^\d{6}$/.test(otp)) throw new Error('enter the six-digit code.');
+  return request('/api/v1/auth/email-otp-login/verify/', {
+    method: 'POST', anonymous: true, body: { email: email.trim(), otp }, signal,
+  });
 }

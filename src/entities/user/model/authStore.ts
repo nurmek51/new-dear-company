@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ApiError, clearTokens, isApiConfigured, loadTokens, setUnauthorizedHandler } from '@/shared/api';
+import { ApiError, clearTokens, isApiConfigured, loadTokens, saveTokens, setUnauthorizedHandler } from '@/shared/api';
 import * as authApi from '../api/authApi';
 import { isRecruiter, isSeeker, type ApiUser } from './types';
 
@@ -17,7 +17,8 @@ interface AuthState {
   init: () => () => void;
   retryInit: () => Promise<void>;
   signIn: (identifier: string, password: string) => Promise<boolean>;
-  register: (input: authApi.RegisterInput) => Promise<boolean>;
+  verifyEmailOtp: (email: string, otp: string, signal: AbortSignal) => Promise<boolean>;
+  register: (input: authApi.RegisterInput, signal?: AbortSignal) => Promise<boolean>;
   signInGoogle: (idToken: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   setUser: (user: ApiUser) => void;
@@ -111,14 +112,32 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
   },
 
-  register: async (input) => {
+  verifyEmailOtp: async (email, otp, signal) => {
+    if (get().submitting || signal.aborted) return false;
+    set({ submitting: true, error: null });
+    try {
+      const response = await authApi.verifyEmailLoginOtp(email, otp, signal);
+      if (signal.aborted) return false;
+      await saveTokens({ access: response.access, refresh: response.refresh });
+      if (signal.aborted) {
+        await clearTokens();
+        return false;
+      }
+      set({ status: 'signedIn', user: response.user, initError: null });
+      return true;
+    } finally {
+      set({ submitting: false });
+    }
+  },
+
+  register: async (input, signal) => {
     if (get().submitting) return false;
     set({ submitting: true, error: null });
     try {
-      await authApi.register(input);
-      return true;
+      await authApi.register(input, signal);
+      return !signal?.aborted;
     } catch (e) {
-      set({ error: messageOf(e, 'registration failed. please try again.') });
+      if (!signal?.aborted) set({ error: messageOf(e, 'registration failed. please try again.') });
       return false;
     } finally {
       set({ submitting: false });
@@ -155,9 +174,11 @@ export const useAuth = create<AuthState>((set, get) => ({
   setUser: (user) => set({ user }),
 
   reloadUser: async () => {
+    const pk = get().user?.pk;
+    if (!pk || get().status !== 'signedIn') return;
     try {
       const user = await authApi.fetchMe();
-      set({ user });
+      if (get().status === 'signedIn' && get().user?.pk === pk && user.pk === pk) set({ user });
     } catch {
       /* keep the current user; callers surface their own error */
     }

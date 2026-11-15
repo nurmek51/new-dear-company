@@ -14,3 +14,5 @@ export type {
   SearchQuery,
 } from './model/types';
 export { aiSearchJobs, getJobPageSuggestedSearches } from './api/extraApi';
+export { jobPublication } from './model/publication';
+export type { JobModerationStatus } from './model/types';

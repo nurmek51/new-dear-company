@@ -43,3 +43,8 @@ function positiveNumber(value: string | undefined, fallback: number): number {
 export const REQUEST_TIMEOUT_MS = positiveNumber(process.env.EXPO_PUBLIC_REQUEST_TIMEOUT_MS, 30_000);
 
 export const TOKEN_STORAGE_KEY = '@dear-company/jwt';
+
+/** Build-time rollout gates; enable only with matching server configuration and account migration. */
+export const EMAIL_OTP_LOGIN_ENABLED = process.env.EXPO_PUBLIC_EMAIL_OTP_LOGIN_ENABLED === 'true';
+export const COMMERCIAL_OFFERS_ENABLED = process.env.EXPO_PUBLIC_COMMERCIAL_OFFERS_ENABLED === 'true';
+export const ENTITLEMENTS_ENABLED = process.env.EXPO_PUBLIC_ENTITLEMENTS_ENABLED === 'true';
