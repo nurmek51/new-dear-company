@@ -3,12 +3,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { candidatePoolApi, type CandidateProfile, type PoolCandidate } from '@/entities/candidate-pool';
 import { Avatar, OutlineBtn, ProfileBody } from '@/pages/recruiter-job';
+import { subscriptionRestriction } from '@/entities/subscription';
 import { ApiError, pageFromUrl, type Paginated } from '@/shared/api';
 import { useBreakpoint } from '@/shared/lib/responsive';
 import { useT } from '@/shared/lib/useT';
 import { accent, font, link, useTheme } from '@/shared/theme';
 import { EmptyState, Txt } from '@/shared/ui';
 import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
+import { EntitlementSummary } from '@/widgets/entitlements';
 import { EMPTY_FILTERS, ORDERINGS, toListParams, type Filters } from '../model/params';
 
 type Mode = 'browse' | 'ai';
@@ -66,7 +68,7 @@ export function RecruiterCandidatesPage() {
         e instanceof ApiError
           ? e.isNetworkError
             ? tr('could not reach the server. check your connection and retry.')
-            : e.message
+            : tr(subscriptionRestriction(e)?.message ?? e.message)
           : tr('could not load candidates. check your connection and retry.'),
       );
     } finally {
@@ -96,7 +98,7 @@ export function RecruiterCandidatesPage() {
         e instanceof ApiError
           ? e.isNetworkError
             ? tr('could not reach the server. check your connection and retry.')
-            : e.message
+            : tr(subscriptionRestriction(e)?.message ?? e.message)
           : e instanceof Error
             ? e.message
             : tr('the ai search failed. retry in a moment.'),
@@ -138,6 +140,7 @@ export function RecruiterCandidatesPage() {
   return (
     <ScreenScrollView contentContainerStyle={{ paddingBottom: 26 }}>
       <View style={{ paddingTop: 24, paddingHorizontal: gutter }}>
+        <EntitlementSummary context="b2b" />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <Txt size={bp.isMobile ? 22 : 24} weight="700" ls={-0.03}>{tr('all candidates')}</Txt>
           <View style={{ flexDirection: 'row', backgroundColor: t.chip, borderRadius: 10, padding: 3 }}>
@@ -403,7 +406,7 @@ function ProfilePanel({ profileId }: { profileId: string }) {
     try {
       setProfile(await candidatePoolApi.getCandidateProfile(profileId));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : tr('could not load the profile.'));
+      setError(e instanceof ApiError ? tr(subscriptionRestriction(e)?.message ?? e.message) : tr('could not load the profile.'));
     }
   }, [profileId, tr]);
   useEffect(() => {
