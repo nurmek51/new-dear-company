@@ -9,11 +9,24 @@ import { clearTokens, loadTokens, saveTokens } from './tokens';
 export class ApiError extends Error {
   status: number;
   payload: unknown;
-  constructor(status: number, message: string, payload: unknown) {
+  constructor(status: number, message: string, payload: unknown, readonly retryAfter: number | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.payload = payload;
+  }
+
+  get code(): string | null {
+    const p = this.payload as { code?: unknown } | null;
+    return typeof p?.code === 'string' ? p.code : null;
+  }
+
+  get fieldErrors(): { attr: string | null; detail: string }[] {
+    const errors = (this.payload as { errors?: unknown } | null)?.errors;
+    if (!Array.isArray(errors)) return [];
+    return errors.filter((e) => e && typeof e.detail === 'string').map((e) => ({
+      attr: typeof e.attr === 'string' ? e.attr : null, detail: e.detail,
+    }));
   }
 
   /** True when the request never reached the API. */
@@ -53,6 +66,10 @@ export function errorMessageFrom(payload: unknown, fallback = 'Something went wr
   for (const key of ['detail', 'error', 'message']) {
     const v = p[key];
     if (typeof v === 'string' && v.trim()) return v;
+  }
+  if (Array.isArray(p.errors)) {
+    const details = p.errors.filter((e) => e && typeof e.detail === 'string');
+    if (details.length) return details.map((e) => e.attr ? `${e.attr}: ${e.detail}` : e.detail).join(' · ');
   }
   const nfe = p.non_field_errors;
   if (Array.isArray(nfe) && typeof nfe[0] === 'string') return nfe[0];
@@ -140,6 +157,7 @@ function linkSignals(timeoutMs: number, external?: AbortSignal): { signal: Abort
     timedOut = true;
     controller.abort();
   }, timeoutMs);
+  if (external?.aborted) controller.abort();
   const onAbort = () => controller.abort();
   external?.addEventListener('abort', onAbort);
   return {
@@ -215,7 +233,14 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     }
   }
   if (!res.ok) {
-    throw new ApiError(res.status, errorMessageFrom(payload, `Request failed (${res.status})`), payload);
+    const header = res.headers?.get('Retry-After');
+    const seconds = header ? Number(header) : NaN;
+    const date = header && !Number.isFinite(seconds) ? Date.parse(header) : NaN;
+    const bodyRetry = (payload as { retry_after?: unknown } | null)?.retry_after;
+    const retry = Number.isFinite(seconds) ? seconds : Number.isFinite(date) ? Math.ceil((date - Date.now()) / 1000)
+      : typeof bodyRetry === 'number' ? bodyRetry : NaN;
+    throw new ApiError(res.status, errorMessageFrom(payload, `Request failed (${res.status})`), payload,
+      Number.isFinite(retry) ? Math.max(0, retry) : null);
   }
   return payload as T;
 }
