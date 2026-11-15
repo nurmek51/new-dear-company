@@ -2,7 +2,7 @@ import type { BillingCycle, UserType } from '@/shared/api';
 
 /** Feature nested in a package (spec §7). */
 export interface SubscriptionFeature {
-  id: number;
+  id: number | string;
   name: string;
   description: string | null;
   code: string;
@@ -23,7 +23,10 @@ export interface PackageFeature {
 
 /** GET /api/v1/subscriptions/packages/ row (spec §7). Prices are decimal strings or numbers. */
 export interface SubscriptionPackage {
-  id: number;
+  code?: string;
+  currency?: 'USD';
+  offers?: SubscriptionOffer[];
+  id: number | string;
   name: string;
   description: string | null;
   user_type: UserType;
@@ -60,7 +63,7 @@ export interface UserSubscription {
 
 /** POST …/create-subscription/ body — `promo_code` is deliberately absent (spec §11.2). */
 export interface CreateCheckoutInput {
-  package_id: number;
+  package_id: number | string;
   billing_cycle: BillingCycle;
   auto_renew: boolean;
   success_url: string;
@@ -110,4 +113,28 @@ export function packagePrice(p: SubscriptionPackage, cycle: BillingCycle): numbe
   return priceNumber(map[cycle]);
 }
 
-export const isFreePackage = (p: SubscriptionPackage) => (priceNumber(p.base_price) ?? 0) === 0;
+export const isFreePackage = (p: SubscriptionPackage) => priceNumber(p.base_price) === 0;
+
+/** Additive C3 catalog fields are optional while legacy rows remain readable. */
+export interface SubscriptionOffer {
+  billing_cycle: 'monthly' | 'quarterly';
+  amount: string;
+  purchase_type: 'recurring' | 'one_time';
+  duration_months: 1 | 3;
+}
+
+export interface EntitlementFeature {
+  code: string;
+  allowed: boolean;
+  limit: number | null;
+  used: number | null;
+  resets_at: string | null;
+}
+
+export interface Entitlements {
+  user_type: 'b2c' | 'b2b';
+  package_code: string | null;
+  phone_verification_required: boolean;
+  phone_verified: boolean;
+  features: EntitlementFeature[];
+}
