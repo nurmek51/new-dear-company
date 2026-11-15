@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { authApi } from '@/entities/user';
-import { ApiError } from '@/shared/api';
+import { ApiError, EMAIL_OTP_LOGIN_ENABLED } from '@/shared/api';
 import { useT } from '@/shared/lib/useT';
 import { link, useTheme } from '@/shared/theme';
 import { Txt } from '@/shared/ui';
@@ -104,7 +104,7 @@ export function VerifyEmailPage() {
               <Highlight size={28}>{tr('in')}</Highlight>
             </View>
             <Txt size={13} color={t.mut} style={{ marginTop: 6 }} lh={1.5}>
-              {tr('your e-mail is confirmed. sign in with your password to continue.')}
+              {tr(EMAIL_OTP_LOGIN_ENABLED ? 'Your email is confirmed. Sign in with an email code to continue.' : 'your e-mail is confirmed. sign in with your password to continue.')}
             </Txt>
           </>
         ) : (

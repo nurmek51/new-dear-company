@@ -108,6 +108,8 @@ export function AuthField(props: {
   inputMode?: TextInputProps['inputMode'];
   onSubmitEditing?: () => void;
   invalid?: boolean;
+  autoComplete?: TextInputProps['autoComplete'];
+  maxLength?: number;
 }) {
   const t = useTheme();
   return (
@@ -117,6 +119,8 @@ export function AuthField(props: {
       placeholder={props.placeholder}
       secure={props.secure}
       inputMode={props.inputMode}
+      autoComplete={props.autoComplete}
+      maxLength={props.maxLength}
       onSubmitEditing={props.onSubmitEditing}
       bg={t.card}
       size={13.5}
@@ -163,6 +167,8 @@ export function OutlineBtn({ label, onPress, disabled }: { label: string; onPres
       style={(s) => ({
         alignItems: 'center',
         paddingVertical: 12,
+        minHeight: 48,
+        justifyContent: 'center',
         borderRadius: 12,
         backgroundColor: t.card,
         borderWidth: 1.5,
