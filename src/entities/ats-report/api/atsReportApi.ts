@@ -1,4 +1,4 @@
-import { request, toPage, type Paginated } from '@/shared/api';
+import { request, toPage, pageFromUrl, type Paginated } from '@/shared/api';
 import type { EfficiencyRow, HiringData, InsightType, PipelineRow, PostedJob } from '../model/types';
 
 /** GET /api/v1/ats/b2b-posted-jobs/ (spec §4.2, IsB2BUser, paginated). */
@@ -31,4 +31,21 @@ export async function hiringData(): Promise<HiringData> {
 /** GET /api/v1/ats/application/b2c-insights/?type= (spec §4.3, AllowAny). */
 export async function b2cInsights(types: InsightType[]): Promise<unknown> {
   return request<unknown>('/api/v1/ats/application/b2c-insights/', { anonymous: true, query: { type: types } });
+}
+
+/** Count only explicit server publication decisions, across the owner collection. */
+export async function publishedJobCount(first: Paginated<PostedJob>): Promise<number | null> {
+  let page = first;
+  let count = 0;
+  const visited = new Set<number>([1]);
+  for (let i = 0; i < 100; i++) {
+    if (page.results.some((job) => typeof job.is_published !== 'boolean')) return null;
+    count += page.results.filter((job) => job.is_published === true).length;
+    if (!page.next) return count;
+    const next = pageFromUrl(page.next);
+    if (!next || visited.has(next)) return null;
+    visited.add(next);
+    page = await listPostedJobs(next);
+  }
+  return null;
 }

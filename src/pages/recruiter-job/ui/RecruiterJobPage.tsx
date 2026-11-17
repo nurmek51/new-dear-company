@@ -257,7 +257,7 @@ export function RecruiterJobPage() {
             </Pressable>
           ) : null}
         </View>
-        <OutlineBtn label={tr('public page ↗')} onPress={() => router.push(`/job/${jobId}` as never)} />
+        {job?.is_published === true && <OutlineBtn label={tr('public page ↗')} onPress={() => router.push(`/job/${jobId}` as never)} />}
         <OutlineBtn label={tr('edit job')} onPress={() => router.push(`/recruiter/new-job?edit=${jobId}` as never)} />
         <View style={{ flexDirection: 'row', backgroundColor: t.chip, borderRadius: 9, padding: 3 }}>
           {(['list', 'board'] as View_[]).map((v) => (

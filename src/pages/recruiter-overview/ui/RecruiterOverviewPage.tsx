@@ -85,6 +85,7 @@ export function RecruiterOverviewPage() {
   const bp = useBreakpoint();
   const router = useRouter();
 
+  const [openCount, setOpenCount] = useState<number | null>(null);
   const [jobs, setJobs] = useState<Paginated<PostedJob> | null>(null);
   const [page, setPage] = useState(1);
   const [pipeline, setPipeline] = useState<PipelineRow[] | null>(null);
@@ -97,6 +98,7 @@ export function RecruiterOverviewPage() {
     setError(null);
     try {
       const [j, rows] = await Promise.all([atsReportApi.listPostedJobs(p), loadAllPipeline()]);
+      setOpenCount(await atsReportApi.publishedJobCount(p === 1 ? j : await atsReportApi.listPostedJobs(1)).catch(() => null));
       setJobs(j);
       setPipeline(rows.rows);
       setTruncated(rows.truncated);
@@ -123,9 +125,9 @@ export function RecruiterOverviewPage() {
 
   const rows = pipeline ?? [];
   const totals: GroupCounts = sumGroups(rows);
-  const byTitle = new Map(rows.map((r) => [r.jobTitle, groupRow(r)] as const));
+  const byId = new Map(rows.filter((r) => r.job_id).map((r) => [r.job_id, groupRow(r)] as const));
   const gutter = bp.isMobile ? 12 : 26;
-  const openCount = jobs?.count ?? 0;
+
 
   const legend = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11, paddingHorizontal: 18, backgroundColor: t.hov, flexWrap: 'wrap' }}>
@@ -139,7 +141,7 @@ export function RecruiterOverviewPage() {
   );
 
   const jobRows = (jobs?.results ?? []).map((j) => {
-    const g = byTitle.get(j.title);
+    const g = byId.get(j.id);
     const bars = g ? FUNNEL_GROUPS.map((k) => ({ k, n: g[k] })).filter((b) => b.n > 0) : [];
     const active = g ? activeCount(g) : null;
     return (
@@ -156,7 +158,7 @@ export function RecruiterOverviewPage() {
           <Avatars urls={j.images ?? []} />
         </View>
         <View style={{ flex: bp.isMobile ? undefined : 2, flexDirection: 'row', gap: 2, alignItems: 'center' }}>
-          {bars.length ? bars.map((b) => <View key={b.k} style={{ flex: b.n, height: 20, backgroundColor: barColor(t, b.k), borderRadius: 3 }} />) : <Txt size={11.5} color={t.mut2}>{tr('no applications yet')}</Txt>}
+          {bars.length ? bars.map((b) => <View key={b.k} style={{ flex: b.n, height: 20, backgroundColor: barColor(t, b.k), borderRadius: 3 }} />) : <Txt size={11.5} color={t.mut2}>{g ? tr('no applications yet') : '—'}</Txt>}
         </View>
         <View style={{ flex: bp.isMobile ? undefined : 0.8, alignItems: bp.isMobile ? 'flex-start' : 'flex-end' }}>
           {active != null && <Txt size={12.5} color={t.mut}>{active} {tr('active')}</Txt>}
@@ -173,7 +175,7 @@ export function RecruiterOverviewPage() {
       <View style={{ paddingTop: 26, paddingHorizontal: gutter }}>
         <Txt size={bp.isMobile ? 22 : 24} weight="700" ls={-0.03}>{todayLabel()}</Txt>
         <Txt size={13} color={t.mut} style={{ marginTop: 4 }}>
-          {loading && !jobs ? tr('loading…') : `${openCount} ${tr('open jobs')} · ${activeCount(totals)} ${tr('active candidates')}`}
+          {loading && !jobs ? tr('loading…') : `${openCount ?? '—'} ${tr('open jobs')} · ${activeCount(totals)} ${tr('active candidates')}`}
         </Txt>
       </View>
 

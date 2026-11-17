@@ -147,7 +147,7 @@ export function RecruiterReportsPage() {
 
   const rows = pipeline ?? [];
   const effRows = efficiency ?? [];
-  const scopedRows = scope == null ? rows : rows.filter((r) => r.jobTitle === scope);
+  const scopedRows = scope == null ? rows : rows.filter((r) => r.job_id === scope);
   const scopedEff = scope == null ? effRows : effRows.filter((r) => r.job_title === scope);
   const counts = sumGroups(scopedRows);
   const maxFunnel = Math.max(...FUNNEL_GROUPS.map((g) => counts[g]), 1);
@@ -215,7 +215,7 @@ export function RecruiterReportsPage() {
               <>
                 <View style={{ width: 1, height: 18, backgroundColor: t.l12, marginHorizontal: 4 }} />
                 <Txt size={11.5} color={t.mut2}>{tr('jobs:')}</Txt>
-                {rows.map((r) => chip(r.jobTitle, scope === r.jobTitle, () => setScope(r.jobTitle)))}
+                {rows.filter((r) => r.job_id).map((r) => chip(r.jobTitle, scope === r.job_id, () => setScope(r.job_id!)))}
               </>
             )}
           </View>
@@ -272,7 +272,7 @@ export function RecruiterReportsPage() {
                   <Card>
                     <Txt size={13} weight="700">{tr('all statuses')} · {scope}</Txt>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-                      {(Object.keys(row) as (keyof PipelineRow)[]).filter((k) => k !== 'jobTitle' && typeof row[k] === 'number').map((k) => (
+                      {(Object.keys(row) as (keyof PipelineRow)[]).filter((k) => k !== 'jobTitle' && k !== 'job_id' && typeof row[k] === 'number').map((k) => (
                         <View key={k} style={{ backgroundColor: t.hov, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10, flexDirection: 'row', gap: 6 }}>
                           <Txt size={12} color={t.mut}>{String(k).replace(/-/g, ' ')}</Txt>
                           <Txt size={12} weight="700" mono>{row[k] as number}</Txt>
@@ -306,12 +306,7 @@ export function RecruiterReportsPage() {
                   })}
                 </Card>
               )}
-              <Card>
-                <Txt size={13} weight="700">{tr('coming soon')}</Txt>
-                <Txt size={12.5} color={t.mut} lh={1.55} style={{ marginTop: 6 }}>
-                  {tr('average days in stage, weekly time-to-hire trend, per-recruiter reports and csv export need reporting endpoints the backend does not expose yet.')}
-                </Txt>
-              </Card>
+
             </View>
           </View>
         </>

@@ -13,7 +13,7 @@ export interface PostedJob extends Partial<Pick<Job, 'published_at' | 'date_vali
 }
 
 /** GET /api/v1/ats/application/job-pipeline/ row — per-job counts across every ApplicationStatus. */
-export type PipelineRow = { jobTitle: string } & Partial<Record<ApplicationStatus, number>>;
+export type PipelineRow = { job_id?: string; jobTitle: string } & Partial<Record<ApplicationStatus, number>>;
 
 /** GET /api/v1/ats/application/hiring-efficiency/ row. */
 export interface EfficiencyRow {
