@@ -39,7 +39,7 @@ export function matchBadge(match: string | null | undefined): string | null {
 export function salaryLabel(salary: Job['salary']): string {
   if (!salary || (salary.min_value == null && salary.max_value == null)) return 'negotiable';
   const sym = currencyLabel(salary.currency);
-  const fmt = (n: number) => (n >= 1000 ? `${sym}${Math.round(n / 1000)}k` : `${sym}${n}`);
+  const fmt = (n: number) => (n >= 1000 ? `${sym}${n / 1000}k` : `${sym}${n}`);
   const range =
     salary.min_value != null && salary.max_value != null
       ? `${fmt(salary.min_value)}–${fmt(salary.max_value)}`

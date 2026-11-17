@@ -1,3 +1,4 @@
+import { salaryLabel } from '@/features/job-feed';
 import type { Job, JobSearchParams } from '@/entities/job';
 import { currencyLabel, humanize } from '@/shared/api';
 import type { Palette } from '@/shared/theme';
@@ -21,10 +22,7 @@ export function logoTint(t: Palette, name: string): { bg: string; color: string 
 export function salaryText(j: Job): string | null {
   const s = j.salary;
   if (!s || (s.min_value == null && s.max_value == null)) return null;
-  const sym = currencyLabel(s.currency);
-  const k = (n: number | null) => (n == null ? '' : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
-  const range = s.min_value != null && s.max_value != null ? `${k(s.min_value)}–${k(s.max_value)}` : k(s.min_value ?? s.max_value);
-  return `${sym}${range}`;
+  return salaryLabel(s);
 }
 
 export function locationText(j: Job): string | null {
