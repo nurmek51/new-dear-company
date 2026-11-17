@@ -1,3 +1,4 @@
+import { useJobApplication } from '@/features/job-application';
 import { Image, Pressable, View, type ViewStyle } from 'react-native';
 import type { JobSearchItem } from '@/entities/job';
 import { logoTone, matchBadge, searchItemMeta } from '@/features/job-feed';
@@ -18,6 +19,7 @@ interface Props {
 
 /** Feed card (design 778–807): title + match badge, meta line, salary, apply + heart. */
 export function JobCard({ job, saved, savePending, onOpen, onApply, onSave }: Props) {
+  const action = useJobApplication();
   const t = useTheme();
   const tr = useT();
   const bp = useBreakpoint();
@@ -93,8 +95,9 @@ export function JobCard({ job, saved, savePending, onOpen, onApply, onSave }: Pr
       <View style={{ gap: 5, alignItems: bp.isCompact ? 'stretch' : 'center' }}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Pressable
-            onPress={(event) => { event.stopPropagation(); onApply(); }}
-            accessibilityRole="button"
+            onPress={(event) => { event.stopPropagation(); void action.apply(job, onApply); }}
+            disabled={action.busy}
+            accessibilityRole={job.source && job.source !== 'internal' ? 'link' : 'button'}
             style={(s) => ({
               flex: bp.isCompact ? 1 : undefined,
               minHeight: 44,
@@ -107,7 +110,7 @@ export function JobCard({ job, saved, savePending, onOpen, onApply, onSave }: Pr
             })}
           >
             <Txt size={13.5} weight="700" color="#F6F4EE">
-              {tr('apply')}
+              {tr(external ? 'apply on source ↗' : 'apply')}
             </Txt>
           </Pressable>
           <Pressable
@@ -131,6 +134,7 @@ export function JobCard({ job, saved, savePending, onOpen, onApply, onSave }: Pr
             </Txt>
           </Pressable>
         </View>
+        {action.error && <Txt size={12} accessibilityLiveRegion="polite">{action.error}</Txt>}
         <Txt size={11} color={t.mut2}>
           {external ? `${tr('via')} ${humanize(job.source)}` : tr('posted on dear company')}
         </Txt>

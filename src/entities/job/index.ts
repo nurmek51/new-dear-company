@@ -16,3 +16,4 @@ export type {
 export { aiSearchJobs, getJobPageSuggestedSearches } from './api/extraApi';
 export { jobPublication } from './model/publication';
 export type { JobModerationStatus } from './model/types';
+export { applicationTarget } from './model/applicationTarget';

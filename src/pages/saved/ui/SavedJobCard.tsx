@@ -1,3 +1,4 @@
+import { useJobApplication } from '@/features/job-application';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import type { Job } from '@/entities/job';
@@ -17,6 +18,7 @@ interface Props {
 
 /** One saved-job row (design saved page, lines 1410–1466): logo · title+status · meta · apply/remove. */
 export function SavedJobCard({ job, savedAt, removing, onApply, onRemove }: Props) {
+  const action = useJobApplication();
   const t = useTheme();
   const tr = useT();
   const bp = useBreakpoint();
@@ -75,14 +77,16 @@ export function SavedJobCard({ job, savedAt, removing, onApply, onRemove }: Prop
       <View style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center', flexDirection: bp.isMobile ? 'row' : 'column', justifyContent: bp.isMobile ? 'space-between' : 'center' }}>
         {!closed && (
           <Pressable
-            onPress={onApply}
-            accessibilityRole="button"
-            accessibilityLabel={`${tr('apply')} — ${job.title}`}
+            onPress={() => void action.apply(job, onApply)}
+            disabled={action.busy}
+            accessibilityRole={job.source && job.source !== 'internal' ? 'link' : 'button'}
+            accessibilityLabel={`${tr(job.source && job.source !== 'internal' ? 'apply on source ↗' : 'apply')} — ${job.title}`}
             style={(state) => ({ backgroundColor: (state as { hovered?: boolean }).hovered ? '#1781FB' : '#141519', paddingVertical: 10, paddingHorizontal: 22, borderRadius: 12 })}
           >
-            <Txt size={13.5} weight="700" color="#F6F4EE">{tr('apply')}</Txt>
+            <Txt size={13.5} weight="700" color="#F6F4EE">{tr(job.source && job.source !== 'internal' ? 'apply on source ↗' : 'apply')}</Txt>
           </Pressable>
         )}
+        {action.error && <Txt size={12} accessibilityLiveRegion="polite">{action.error}</Txt>}
         {confirm ? (
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <Txt size={11} color={t.mut2}>{tr('remove?')}</Txt>

@@ -1,3 +1,6 @@
+import { applicationTarget } from '@/entities/job';
+import { useAuth } from '@/entities/user';
+import { useJobApplication } from '@/features/job-application';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
@@ -23,6 +26,10 @@ type Loaded = {
 
 /** /apply?job=<id> — the design's 3-step letter flow (seeker.html 1062–1197) on the real ATS endpoints. */
 export function ApplyPage() {
+  const signedIn = useAuth((s) => s.status === 'signedIn');
+  const action = useJobApplication();
+  const [externalJob, setExternalJob] = useState<Job | null>(null);
+  const requestVersion = useRef(0);
   const { job: jobParam } = useLocalSearchParams<{ job?: string }>();
   const jobId = typeof jobParam === 'string' ? jobParam : '';
   const router = useRouter();
@@ -55,34 +62,37 @@ export function ApplyPage() {
       setLoadError(tr('no job was given — open a job and press apply.'));
       return;
     }
+    const version = ++requestVersion.current;
+    setExternalJob(null);
+    setData(null);
+    setDone(false);
     setLoading(true);
     setLoadError(null);
     try {
-      const [job, status, docs, covers] = await Promise.all([
-        jobsApi.getJob(jobId),
-        applicationsApi.getJobStatus(jobId),
-        applicationsApi.getSelectedDocs(),
-        applicationsApi.listCoverLetters(),
+      const job = await jobsApi.getJob(jobId);
+      if (version !== requestVersion.current || !alive.current) return;
+      if (!job) { setLoadError(tr('this job is no longer available.')); return; }
+      if (applicationTarget(job).kind !== 'internal') { setExternalJob(job); return; }
+      if (!signedIn) { router.replace('/sign-in' as never); return; }
+      const [status, docs, covers] = await Promise.all([
+        applicationsApi.getJobStatus(jobId), applicationsApi.getSelectedDocs(), applicationsApi.listCoverLetters(),
       ]);
-      if (!alive.current) return;
-      if (!job) {
-        setLoadError(tr('this job is no longer available.'));
-        return;
-      }
+      if (version !== requestVersion.current || !alive.current) return;
       setData({ job, status, resume: docs.resume, coverLetters: covers, selectedCover: docs.cover_letter });
       setCoverId(docs.cover_letter?.id ?? null);
     } catch (e) {
-      if (alive.current) setLoadError(failMsg(e));
+      if (version === requestVersion.current && alive.current) setLoadError(failMsg(e));
     } finally {
-      if (alive.current) setLoading(false);
+      if (version === requestVersion.current && alive.current) setLoading(false);
     }
-  }, [failMsg, jobId, tr]);
+  }, [failMsg, jobId, tr, signedIn, router]);
 
   useEffect(() => {
     alive.current = true;
     void load();
     return () => {
       alive.current = false;
+      requestVersion.current++;
     };
   }, [load]);
 
@@ -91,7 +101,7 @@ export function ApplyPage() {
   const chosenCover = data?.coverLetters.find((c) => c.id === coverId) ?? null;
 
   const submit = async () => {
-    if (!data || submitting || submitLock.current) return;
+    if (!data || data.job.id !== jobId || !signedIn || applicationTarget(data.job).kind !== 'internal' || submitting || submitLock.current) return;
     submitLock.current = true;
     setSubmitting(true);
     setSubmitError(null);
@@ -151,6 +161,17 @@ export function ApplyPage() {
         {ok ? `✓ ${okLabel}` : okLabel}
       </Txt>
     </View>
+  );
+
+  if (externalJob && externalJob.id === jobId) return (
+    <ScreenScrollView contentContainerStyle={{ padding: gutter, gap: 16 }}>
+      <Txt size={26} weight="700">{externalJob.title}</Txt>
+      <Txt>{tr('complete your application on the source website. opening it does not submit an application here.')}</Txt>
+      <Btn label={tr('apply on source ↗')} disabled={action.busy || applicationTarget(externalJob).kind === 'unavailable'}
+        onPress={() => void action.apply(externalJob, () => undefined)} />
+      {applicationTarget(externalJob).kind === 'unavailable' && <Txt>{tr('the source link is unavailable. please try again later.')}</Txt>}
+      {action.error && <Txt accessibilityLiveRegion="polite">{action.error}</Txt>}
+    </ScreenScrollView>
   );
 
   return (

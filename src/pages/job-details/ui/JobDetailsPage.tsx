@@ -1,6 +1,7 @@
+import { useJobApplication } from '@/features/job-application';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Platform, Pressable, Share, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, Share, View } from 'react-native';
 import { jobsApi, type Job } from '@/entities/job';
 import { useAuth, useIsSeeker } from '@/entities/user';
 import { htmlToText, locationLabel, logoTone, postedAgo, salaryLabel, useSavedJobs } from '@/features/job-feed';
@@ -17,6 +18,7 @@ type LoadState = { kind: 'loading' } | { kind: 'missing' } | { kind: 'error'; me
 
 /** Job detail (design 1323–1387) on spec §2.1 `GET /jobs/{id}/`. */
 export function JobDetailsPage() {
+  const action = useJobApplication();
   const { id } = useLocalSearchParams<{ id: string }>();
   const jobId = typeof id === 'string' ? id : '';
   const t = useTheme();
@@ -136,9 +138,9 @@ export function JobDetailsPage() {
     }
     void saved.toggle(job.id);
   };
-  const onApply = () => router.push(`/apply?job=${job.id}` as never);
+  const onApply = () => void action.apply(job, () => router.push(`/apply?job=${job.id}` as never));
   const onVisit = () => {
-    if (job.job_url) void Linking.openURL(job.job_url);
+    void action.apply({ ...job, source: 'external' }, () => undefined);
   };
   const onShare = async () => {
     const text = `${job.title} — ${orgName}${job.job_url ? ` · ${job.job_url}` : ''}`;
@@ -184,11 +186,12 @@ export function JobDetailsPage() {
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Pressable
           onPress={onApply}
-          accessibilityRole="button"
+          disabled={action.busy}
+          accessibilityRole={external ? 'link' : 'button'}
           style={(s) => ({ paddingVertical: 12, paddingHorizontal: 28, borderRadius: 13, backgroundColor: (s as { hovered?: boolean }).hovered ? link : '#141519' })}
         >
           <Txt size={14} weight="700" color="#F6F4EE">
-            {tr('apply')}
+            {tr(external ? 'apply on source ↗' : 'apply')}
           </Txt>
         </Pressable>
         <Pressable
@@ -215,6 +218,7 @@ export function JobDetailsPage() {
         {external ? `${tr('via')} ${humanize(job.source)}` : tr('posted on dear company')}
       </Txt>
       <View style={{ flexDirection: 'row', gap: 14, flexWrap: 'wrap', justifyContent: bp.isMobile ? 'flex-start' : 'flex-end' }}>
+        {action.error && <Txt size={12} accessibilityLiveRegion="polite">{action.error}</Txt>}
         {job.job_url ? <UnderlineLink label={tr('view original posting ↗')} onPress={onVisit} /> : null}
         <UnderlineLink label={shared ? tr('copied ✓') : tr('share')} onPress={onShare} />
       </View>
