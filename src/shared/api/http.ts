@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { API_BASE_URL, isApiConfigured, REQUEST_TIMEOUT_MS } from './config';
-import { clearTokens, loadTokens, saveTokens } from './tokens';
+import { clearTokens, loadTokens, saveTokens, tokenRevision } from './tokens';
 
 /**
  * Normalized API failure. `status` is the HTTP status, or 0 for a transport
@@ -102,7 +102,8 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
   onUnauthorized = handler;
 }
 
-let refreshInFlight: Promise<boolean> | null = null;
+type RefreshResult = 'success' | 'invalid' | 'temporary' | 'obsolete';
+let refreshInFlight: Promise<RefreshResult> | null = null;
 
 /**
  * Cross-site cookies are neither reliable nor required for the Vercel web app:
@@ -120,34 +121,42 @@ function requestCredentials(): RequestCredentials {
 }
 
 /** POST /api/v1/auth/token/refresh/ (spec §1.6) — single-flight. */
-async function refreshAccessToken(): Promise<boolean> {
+async function refreshAccessToken(failedAccess: string | undefined): Promise<RefreshResult> {
   if (refreshInFlight) return refreshInFlight;
-  refreshInFlight = (async () => {
+  const rotate = async (): Promise<RefreshResult> => {
+    const tokens = await loadTokens(true);
+    if (tokens?.access && tokens.access !== failedAccess) return 'success';
+    if (!tokens?.refresh) return 'invalid';
+    const revision = tokenRevision();
+    const link = linkSignals(REQUEST_TIMEOUT_MS);
     try {
-      const tokens = await loadTokens();
       const res = await fetch(`${API_BASE_URL}/api/v1/auth/token/refresh/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        credentials: requestCredentials(),
-        body: JSON.stringify(tokens?.refresh ? { refresh: tokens.refresh } : {}),
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: requestCredentials(), body: JSON.stringify({ refresh: tokens.refresh }), signal: link.signal,
       });
-      if (!res.ok) {
-        await clearTokens();
-        return false;
-      }
-      const data = (await res.json()) as { access?: string; refresh?: string };
-      if (data.access) {
-        await saveTokens({ access: data.access, refresh: data.refresh ?? tokens?.refresh ?? '' });
-      }
-      return true;
-    } catch {
-      // Transport failure: keep the tokens, the session may still be valid.
-      return false;
-    } finally {
-      refreshInFlight = null;
+      const latest = await loadTokens(true);
+      if (revision !== tokenRevision() || latest?.refresh !== tokens.refresh) return 'obsolete';
+      if (res.status === 401) { await clearTokens(); return 'invalid'; }
+      if (!res.ok) return 'temporary';
+      const data = await res.json() as { access?: unknown; refresh?: unknown };
+      if (typeof data.access !== 'string' || !data.access || typeof data.refresh !== 'string' || !data.refresh) return 'temporary';
+      if (revision !== tokenRevision()) return 'obsolete';
+      await saveTokens({ access: data.access, refresh: data.refresh });
+      return 'success';
+    } catch { return 'temporary'; }
+    finally { link.done(); }
+  };
+  refreshInFlight = (async () => {
+    // Web Locks serialize rotation across same-origin tabs. Without a lock,
+    // preserve credentials and ask for retry instead of racing a single-use token.
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (typeof navigator === 'undefined' || !navigator.locks) return 'temporary';
+      return navigator.locks.request('dc-token-refresh', rotate);
     }
+    return rotate();
   })();
-  return refreshInFlight;
+  try { return await refreshInFlight; }
+  finally { refreshInFlight = null; }
 }
 
 function linkSignals(timeoutMs: number, external?: AbortSignal): { signal: AbortSignal; done: () => void; timedOut: () => boolean } {
@@ -182,10 +191,12 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}${buildQuery(opts.query)}`;
   const timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
+  let sentAccess: string | undefined;
   const doFetch = async (): Promise<Response> => {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (!opts.anonymous) {
       const tokens = await loadTokens();
+      sentAccess = tokens?.access;
       if (tokens?.access) headers.Authorization = `Bearer ${tokens.access}`;
     }
     let body: BodyInit | undefined;
@@ -216,11 +227,14 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
 
   let res = await doFetch();
   if (res.status === 401 && !opts.anonymous) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
+    const refreshed = await refreshAccessToken(sentAccess);
+    if (refreshed === 'temporary') throw new ApiError(0, 'Could not reach the server. Check your connection and try again.', null);
+    if (refreshed === 'obsolete') throw new ApiError(0, 'Session changed. Please retry.', null);
+    if (refreshed === 'invalid') onUnauthorized?.();
+    if (refreshed === 'success') {
       res = await doFetch();
     }
-    if (res.status === 401) onUnauthorized?.();
+
   }
 
   const text = await res.text();

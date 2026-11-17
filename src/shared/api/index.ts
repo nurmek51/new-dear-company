@@ -22,5 +22,5 @@ export {
 export type { Paginated, QueryValue, RequestOptions } from './http';
 export { isTerminalError, isTerminalSuccess, resolveEventUrl, SSE_EVENT_NAMES, subscribeEvents } from './sse';
 export type { AsyncTaskTicket, SseEventName, SseHandlers, SseMessage, SseSubscription } from './sse';
-export { clearTokens, loadTokens, peekTokens, saveTokens } from './tokens';
+export { clearTokens, loadTokens, peekTokens, saveTokens, subscribeTokens } from './tokens';
 export type { TokenPair } from './tokens';

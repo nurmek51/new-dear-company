@@ -11,25 +11,44 @@ export interface TokenPair {
   refresh: string;
 }
 
+const listeners = new Set<(pair: TokenPair | null) => void>();
+let revision = 0;
+export const tokenRevision = () => revision;
+export function subscribeTokens(listener: (pair: TokenPair | null) => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+if (typeof window !== 'undefined') window.addEventListener('storage', (event) => {
+  if (event.key !== TOKEN_STORAGE_KEY && event.key !== null) return;
+  cached = undefined;
+  revision++;
+  void loadTokens().then((pair) => listeners.forEach((listener) => listener(pair)));
+});
+
 let cached: TokenPair | null | undefined;
 
-export async function loadTokens(): Promise<TokenPair | null> {
-  if (cached !== undefined) return cached;
+export async function loadTokens(fresh = false): Promise<TokenPair | null> {
+  if (!fresh && cached !== undefined) return cached;
+  const before = revision;
   try {
     const raw = await AsyncStorage.getItem(TOKEN_STORAGE_KEY);
+    if (before !== revision) return cached ?? null;
     cached = raw ? (JSON.parse(raw) as TokenPair) : null;
   } catch {
+    if (before !== revision) return cached ?? null;
     cached = null;
   }
   return cached;
 }
 
 export async function saveTokens(pair: TokenPair): Promise<void> {
+  revision++;
   cached = pair;
   await AsyncStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(pair));
 }
 
 export async function clearTokens(): Promise<void> {
+  revision++;
   cached = null;
   await AsyncStorage.removeItem(TOKEN_STORAGE_KEY);
 }

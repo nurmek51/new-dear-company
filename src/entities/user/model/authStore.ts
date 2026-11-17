@@ -1,7 +1,9 @@
 import { create } from 'zustand';
-import { ApiError, clearTokens, isApiConfigured, loadTokens, saveTokens, setUnauthorizedHandler } from '@/shared/api';
+import { ApiError, clearTokens, isApiConfigured, loadTokens, saveTokens, subscribeTokens, setUnauthorizedHandler } from '@/shared/api';
 import * as authApi from '../api/authApi';
 import { isRecruiter, isSeeker, type ApiUser } from './types';
+
+let sessionAttempt = 0;
 
 export type AuthStatus = 'initializing' | 'signedOut' | 'signedIn' | 'error';
 
@@ -45,9 +47,8 @@ async function restoreSession(): Promise<{ user: ApiUser | null; unreachable: bo
       // Only report a connectivity problem to someone who had a session.
       return { user: null, unreachable: !!tokens };
     }
-    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-      await clearTokens();
-      return { user: null, unreachable: false };
+    if (e instanceof ApiError && e.status === 401) {
+      return { user: null, unreachable: !!(await loadTokens()) };
     }
     return { user: null, unreachable: !!tokens };
   }
@@ -62,7 +63,13 @@ export const useAuth = create<AuthState>((set, get) => ({
 
   init: () => {
     let cancelled = false;
+    const attempt = ++sessionAttempt;
 
+    const unsubscribe = subscribeTokens((pair) => {
+      if (cancelled) return;
+      if (!pair) set({ status: 'signedOut', user: null, initError: null });
+      else void get().retryInit();
+    });
     // A failed refresh anywhere in the app ends the session exactly once.
     setUnauthorizedHandler(() => {
       if (get().status === 'signedIn') set({ status: 'signedOut', user: null });
@@ -70,12 +77,12 @@ export const useAuth = create<AuthState>((set, get) => ({
 
     if (!isApiConfigured) {
       set({ status: 'signedOut', user: null });
-      return () => setUnauthorizedHandler(null);
+      return () => { unsubscribe(); setUnauthorizedHandler(null); };
     }
 
     void (async () => {
       const { user, unreachable } = await restoreSession();
-      if (cancelled) return;
+      if (cancelled || attempt !== sessionAttempt) return;
       if (user) set({ status: 'signedIn', user, initError: null });
       else if (unreachable) {
         set({ status: 'error', user: null, initError: 'could not reach the server. check your connection and retry.' });
@@ -84,13 +91,16 @@ export const useAuth = create<AuthState>((set, get) => ({
 
     return () => {
       cancelled = true;
+      unsubscribe();
       setUnauthorizedHandler(null);
     };
   },
 
   retryInit: async () => {
+    const attempt = ++sessionAttempt;
     set({ status: 'initializing', initError: null });
     const { user, unreachable } = await restoreSession();
+    if (attempt !== sessionAttempt) return;
     if (user) set({ status: 'signedIn', user, initError: null });
     else if (unreachable) {
       set({ status: 'error', user: null, initError: 'could not reach the server. check your connection and retry.' });
@@ -160,12 +170,14 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   signOut: async () => {
+    sessionAttempt++;
     set({ submitting: true });
     try {
       // Blacklist server-side when possible, but always drop the local session.
-      await authApi.logout().catch(() => undefined);
+      const logout = authApi.logout().catch(() => undefined);
       await clearTokens();
       set({ status: 'signedOut', user: null, error: null, initError: null });
+      await logout;
     } finally {
       set({ submitting: false });
     }
