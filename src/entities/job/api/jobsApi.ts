@@ -16,9 +16,10 @@ const AI_TIMEOUT_MS = 120_000;
 
 /** GET /api/v1/jobs/search/ (spec §2.3) — public, paginated. */
 export async function searchJobs(params: JobSearchParams): Promise<Paginated<JobSearchItem>> {
+  const { date_posted, ...query } = params;
   const res = await request<Paginated<JobSearchItem> | JobSearchItem[]>('/api/v1/jobs/search/', {
     anonymous: true,
-    query: { page_size: PAGE_SIZE, ...params },
+    query: { page_size: PAGE_SIZE, ...query, date_posted__gte: date_posted },
   });
   return toPage(res);
 }

@@ -71,8 +71,8 @@ export interface ListCandidatesParams {
   heading?: string;
   looking_for_designations?: string;
   years_of_experience?: number;
-  years_of_experience__gte?: number;
-  years_of_experience__lte?: number;
+  years_of_experience_gte?: number;
+  years_of_experience_lte?: number;
   expected_salary_min?: number;
   expected_salary_max?: number;
 }

@@ -29,8 +29,9 @@ export function toListParams(query: string, f: Filters, page: number): ListCandi
   if (skills) p.skills = skills;
   const ymin = num(f.yearsMin);
   const ymax = num(f.yearsMax);
-  if (ymin != null) p.years_of_experience__gte = ymin;
-  if (ymax != null) p.years_of_experience__lte = ymax;
+  if ((ymin != null && ymin < 0) || (ymax != null && ymax < 0) || (ymin != null && ymax != null && ymin > ymax)) throw new Error('invalid experience range');
+  if (ymin != null) p.years_of_experience_gte = ymin;
+  if (ymax != null) p.years_of_experience_lte = ymax;
   const smin = num(f.salaryMin);
   const smax = num(f.salaryMax);
   if (smin != null) p.expected_salary_min = smin;

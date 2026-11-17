@@ -52,6 +52,7 @@ export function useJobStats(params: JobSearchParams): { stats: JobStats; loading
       setLoading(false);
       return;
     }
+    setStats({});
     setLoading(true);
     let p = inFlight.get(key);
     if (!p) {

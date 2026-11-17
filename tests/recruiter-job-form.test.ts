@@ -37,6 +37,6 @@ describe('candidate pool filters → query params (spec §4.3)', () => {
   it('only sends what is set, as the documented param names', () => {
     expect(toListParams('', EMPTY_FILTERS, 2)).toEqual({ page: 2 });
     const p = toListParams(' ann ', { skills: 'go, k8s,', yearsMin: '3', yearsMax: 'x', salaryMin: '', salaryMax: '5000', ordering: '-created_at' }, 1);
-    expect(p).toEqual({ page: 1, search: 'ann', skills: 'go,k8s', years_of_experience__gte: 3, expected_salary_max: 5000, ordering: '-created_at' });
+    expect(p).toEqual({ page: 1, search: 'ann', skills: 'go,k8s', years_of_experience_gte: 3, expected_salary_max: 5000, ordering: '-created_at' });
   });
 });

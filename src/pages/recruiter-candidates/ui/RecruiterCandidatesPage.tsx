@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { candidatePoolApi, type CandidateProfile, type PoolCandidate } from '@/entities/candidate-pool';
 import { Avatar, OutlineBtn, ProfileBody } from '@/pages/recruiter-job';
@@ -58,12 +58,17 @@ export function RecruiterCandidatesPage() {
 
   const [openId, setOpenId] = useState<string | null>(null);
 
+  const requestVersion = useRef(0);
   const load = useCallback(async (q: string, f: Filters, p: number) => {
+    const version = ++requestVersion.current;
     setLoading(true);
+    setData(null);
     setError(null);
     try {
-      setData(await candidatePoolApi.listCandidates(toListParams(q, f, p)));
+      const result = await candidatePoolApi.listCandidates(toListParams(q, f, p));
+      if (version === requestVersion.current) setData(result);
     } catch (e) {
+      if (version !== requestVersion.current) return;
       setError(
         e instanceof ApiError
           ? e.isNetworkError
@@ -72,12 +77,13 @@ export function RecruiterCandidatesPage() {
           : tr('could not load candidates. check your connection and retry.'),
       );
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
   }, [tr]);
 
   useEffect(() => {
     if (mode === 'browse') void load(query, filters, page);
+    return () => { requestVersion.current++; };
   }, [mode, query, filters, page, load]);
 
   const applySearch = () => { setPage(1); setQuery(search.trim()); setOpenId(null); };
