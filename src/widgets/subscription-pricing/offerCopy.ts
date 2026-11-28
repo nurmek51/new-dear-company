@@ -8,7 +8,7 @@ export const offerCopy: Record<SalesOfferId, OfferCopy> = {
       'Track every application and get reminders to follow up', 'Up to 15 applications per month'],
   },
   candidate_plus_monthly: {
-    title: 'Plus: Monthly', subtitle: 'For when you’re serious about landing the next role', aed: 44,
+    title: 'Plus: Monthly', cta: 'Get Plus monthly', subtitle: 'For when you’re serious about landing the next role', aed: 44,
     features: ['Everything in Free, plus:', 'Unlimited applications',
       'Get referred, not just apply: contact people at top companies who can refer you',
       'Know what to ask for: salary benchmarks for HR roles by city',
