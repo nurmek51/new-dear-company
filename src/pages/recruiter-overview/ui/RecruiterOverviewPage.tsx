@@ -97,8 +97,8 @@ export function RecruiterOverviewPage() {
     setLoading(true);
     setError(null);
     try {
-      const [j, rows] = await Promise.all([atsReportApi.listPostedJobs(p), loadAllPipeline()]);
-      setOpenCount(await atsReportApi.publishedJobCount(p === 1 ? j : await atsReportApi.listPostedJobs(1)).catch(() => null));
+      const [j, rows] = await Promise.all([atsReportApi.listPostedJobs(p, true), loadAllPipeline()]);
+      setOpenCount(j.count);
       setJobs(j);
       setPipeline(rows.rows);
       setTruncated(rows.truncated);

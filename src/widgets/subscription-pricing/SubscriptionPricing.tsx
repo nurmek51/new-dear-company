@@ -13,7 +13,9 @@ import { Btn, Txt } from '@/shared/ui';
 import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
 import { offerCopy } from './offerCopy';
 
-const commercialEnabled = COMMERCIAL_OFFERS_ENABLED;
+// Candidate Plus pricing is approved and exposed only when the server catalog enables it.
+// Keep the rollout gate for employer offers until their plans are approved.
+const commercialEnabled = (context: 'b2c' | 'b2b') => context === 'b2c' || COMMERCIAL_OFFERS_ENABLED;
 const money = (amount: string | number, currency = 'USD') => `${currencyLabel(currency)}${Number(amount).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 const date = (value: string | null) => value ? new Date(value).toLocaleDateString() : '—';
 
@@ -113,6 +115,8 @@ export function SubscriptionPricing({ context }: { context: 'b2c' | 'b2b' }) {
   const rows = salesOffers(packages ?? [], context);
   const monthly = rows.find((r) => r.id === 'candidate_plus_monthly')?.offer;
   const paidCurrent = !!current?.is_active && !isFreePackage(current.package);
+  const canPrepayPass = !!current?.is_active && current.package.code === 'candidate_plus'
+    && !current.auto_renew && !!current.end_date && Date.parse(current.end_date) > Date.now();
   const pending = params.checkout === 'success';
 
   const start = async (row: SalesOffer) => {
@@ -121,12 +125,13 @@ export function SubscriptionPricing({ context }: { context: 'b2c' | 'b2b' }) {
         : !signedIn ? '/sign-in?mode=recruiter&auth=register' : isRecruiter(user) ? '/recruiter/new-job' : '/recruiter/onboarding') as never);
       return;
     }
-    if (!commercialEnabled || !offerCopy[row.id].cta || paidCurrent || pending || operation.current) return;
+    const extendingPass = row.id === 'candidate_plus_pass' && canPrepayPass;
+    if (!commercialEnabled(context) || !offerCopy[row.id].cta || (paidCurrent && !extendingPass) || pending || operation.current) return;
     if (!signedIn) {
       router.push(`/sign-in?${context === 'b2b' ? 'mode=recruiter&' : ''}offer=${row.id}` as never);
       return;
     }
-    if (current === undefined || accountError || (current?.is_active && current.package.id === row.package.id)) return;
+    if (current === undefined || accountError || (current?.is_active && current.package.id === row.package.id && !extendingPass)) return;
     operation.current = true;
     setBusy(true);
     setError(null);
@@ -165,15 +170,17 @@ export function SubscriptionPricing({ context }: { context: 'b2c' | 'b2b' }) {
         {packages === null && <ActivityIndicator accessibilityLabel={tr('loading plans…')} />}
         {catalogError && <View style={panel}><Txt color={danger}>{catalogError}</Txt><Btn label={tr('try again')} onPress={() => void loadCatalog()} /></View>}
         {packages !== null && !catalogError && rows.length === 0 && <Txt color={t.mut}>{tr('No published offers are available right now.')}</Txt>}
-        {paidCurrent && <Txt size={13} color={t.mut}>{tr('You have an active paid plan. Manage your current subscription below before choosing another offer.')}</Txt>}
+        {paidCurrent && !canPrepayPass && <Txt size={13} color={t.mut}>{tr('You have an active paid plan. Manage your current subscription below before choosing another offer.')}</Txt>}
         <View style={{ flexDirection: bp.isMobile ? 'column' : 'row', flexWrap: 'wrap', gap: 16 }}>
           {rows.map((row) => {
             const copy = offerCopy[row.id];
             const pass = row.id === 'candidate_plus_pass';
             const comparison = pass && monthly && row.offer ? passComparison(monthly, row.offer) : null;
             const isCurrent = !!current?.is_active && current.package.id === row.package.id
-              && (!row.offer || current.billing_cycle === row.offer.billing_cycle);
-            const disabled = !!row.offer && (!commercialEnabled || !copy.cta || isCurrent || paidCurrent || pending || busy || (signedIn && (current === undefined || !!accountError)));
+              && (!row.offer || current.billing_cycle === row.offer.billing_cycle)
+              && !(row.id === 'candidate_plus_pass' && canPrepayPass);
+            const prepayPass = row.id === 'candidate_plus_pass' && canPrepayPass;
+            const disabled = !!row.offer && (!commercialEnabled(context) || !copy.cta || isCurrent || (paidCurrent && !prepayPass) || pending || busy || (signedIn && (current === undefined || !!accountError)));
             // AED comparisons apply only to the agreed USD totals, never to a changed server price.
             const agreed = { candidate_plus_monthly: 12, candidate_plus_pass: 27, employer_hiring_plus: 29, employer_hiring_team: 79 };
             const aed = row.offer && Number(row.offer.amount) === agreed[row.id as keyof typeof agreed] ? copy.aed : null;
@@ -189,14 +196,14 @@ export function SubscriptionPricing({ context }: { context: 'b2c' | 'b2b' }) {
               {aed && <Txt size={13} color={t.mut}>~{aed} AED</Txt>}
               {comparison && <Txt size={15} weight="700">{money(comparison.equivalentMonthly)} / {tr('month')} · {tr('Save 25%').replace('25', String(comparison.savingPercent))}</Txt>}
               {copy.subtitle && <Txt size={14} color={t.mut} style={{ fontStyle: 'italic' }}>{tr(copy.subtitle)}</Txt>}
-              {commercialEnabled ? copy.features.filter((feature) => !feature.startsWith('25%') || comparison).map((feature) => <Txt key={feature} size={14} lh={1.5}
+              {commercialEnabled(context) ? copy.features.filter((feature) => !feature.startsWith('25%') || comparison).map((feature) => <Txt key={feature} size={14} lh={1.5}
                 weight={feature.startsWith('Get referred') ? '700' : '400'}>{feature.startsWith('25%') && comparison ? tr('25% less than paying monthly').replace('25', String(comparison.savingPercent)) : tr(feature)}</Txt>)
                 : row.package.package_features.filter((f) => f.is_included).map((f) => <Txt key={f.feature.code} size={14}>✓ {tr(f.feature.name)}</Txt>)}
-              {!commercialEnabled && <Txt size={12} color={t.mut}>{tr('Some offers are not available yet.')}</Txt>}
+              {!commercialEnabled(context) && <Txt size={12} color={t.mut}>{tr('Some offers are not available yet.')}</Txt>}
               {row.id === 'candidate_plus_monthly' && <Txt size={13}>{tr('Cancel anytime.')}</Txt>}
               {pass && <Txt size={13}>{tr('One payment. No automatic renewal.')}</Txt>}
               <View style={{ marginTop: 'auto' }}>
-                <Btn label={busy ? tr('opening checkout…') : isCurrent && row.offer ? tr('your current plan') : row.offer && (!commercialEnabled || !copy.cta) ? tr('Not available yet') : tr(copy.cta!)}
+                <Btn label={busy ? tr('opening checkout…') : isCurrent && row.offer ? tr('your current plan') : row.offer && (!commercialEnabled(context) || !copy.cta) ? tr('Not available yet') : tr(copy.cta!)}
                   disabled={disabled} onPress={() => void start(row)} />
               </View>
             </View>;
