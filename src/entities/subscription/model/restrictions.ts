@@ -5,7 +5,7 @@ const messages = {
   feature_not_included: 'this feature is not included in your plan. review available plans.',
   usage_limit_exceeded: 'you have reached the usage limit. review your plan or wait for the next reset.',
   capacity_limit_exceeded: 'your plan capacity has been reached. review your active jobs or seats.',
-  subscription_context_conflict: 'you have a subscription in another context. manage your current plan before purchasing.',
+  subscription_context_conflict: 'a pending checkout or active plan is blocking this purchase. finish or cancel the checkout, or manage your current plan.',
 } as const;
 
 export interface SubscriptionRestriction {

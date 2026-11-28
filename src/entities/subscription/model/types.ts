@@ -83,6 +83,7 @@ export interface Payment {
   payment_type: string | null;
   status: string;
   billing_cycle: string | null;
+  package_name?: string | null;
   created_at: string;
 }
 

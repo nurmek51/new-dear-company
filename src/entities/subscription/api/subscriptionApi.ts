@@ -53,6 +53,16 @@ export async function listPayments(page = 1): Promise<Paginated<Payment>> {
   return toPage(res);
 }
 
+/** Resume the caller's pending Stripe checkout. */
+export function resumePayment(id: number | string): Promise<CheckoutSession> {
+  return request<CheckoutSession>(`${BASE}/payments/${id}/resume/`, { method: 'POST' });
+}
+
+/** Cancel and expire the caller's pending Stripe checkout. */
+export function cancelPendingPayment(id: number | string): Promise<Payment> {
+  return request<Payment>(`${BASE}/payments/${id}/cancel/`, { method: 'POST' });
+}
+
 /** GET …/feature-usage/history/ (paginated). */
 export async function listFeatureUsage(page = 1): Promise<Paginated<FeatureUsage>> {
   const res = await request<Paginated<FeatureUsage> | FeatureUsage[]>(`${BASE}/feature-usage/history/`, {

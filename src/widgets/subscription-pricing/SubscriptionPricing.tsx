@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, View } from 'react-native';
-import { isFreePackage, offerCheckout, passComparison, salesOffers, subscriptionApi, subscriptionRestriction, invalidateEntitlements,
+import { isFreePackage, offerCheckout, passComparison, salesOffers, subscriptionApi, subscriptionRestriction, invalidateEntitlements, cancelPendingPayment, resumePayment,
   type Payment, type SalesOffer, type SubscriptionPackage, type UserSubscription } from '@/entities/subscription';
 import { isRecruiter, useAuth } from '@/entities/user';
 import { ApiError, COMMERCIAL_OFFERS_ENABLED, WEB_ORIGIN, currencyLabel, humanize } from '@/shared/api';
@@ -118,6 +118,8 @@ export function SubscriptionPricing({ context }: { context: 'b2c' | 'b2b' }) {
   const canPrepayPass = !!current?.is_active && current.package.code === 'candidate_plus'
     && !current.auto_renew && !!current.end_date && Date.parse(current.end_date) > Date.now();
   const pending = params.checkout === 'success';
+  const pendingPurchase = payments?.find((payment) => payment.status === 'pending' && payment.payment_type === 'subscription');
+  const checkoutLocked = signedIn && (payments === null || paymentLoading || !!pendingPurchase);
 
   const start = async (row: SalesOffer) => {
     if (!row.offer) {
@@ -126,7 +128,7 @@ export function SubscriptionPricing({ context }: { context: 'b2c' | 'b2b' }) {
       return;
     }
     const extendingPass = row.id === 'candidate_plus_pass' && canPrepayPass;
-    if (!commercialEnabled(context) || !offerCopy[row.id].cta || (paidCurrent && !extendingPass) || pending || operation.current) return;
+    if (!commercialEnabled(context) || !offerCopy[row.id].cta || (paidCurrent && !extendingPass) || checkoutLocked || pending || operation.current) return;
     if (!signedIn) {
       router.push(`/sign-in?${context === 'b2b' ? 'mode=recruiter&' : ''}offer=${row.id}` as never);
       return;
@@ -142,6 +144,32 @@ export function SubscriptionPricing({ context }: { context: 'b2c' | 'b2b' }) {
       if (Platform.OS === 'web' && typeof window !== 'undefined') window.location.assign(session.payment_url);
       else await Linking.openURL(session.payment_url);
     } catch (e) { setError(message(e)); }
+    finally { operation.current = false; setBusy(false); }
+  };
+
+  const resumePending = async () => {
+    if (!pendingPurchase || operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const session = await resumePayment(pendingPurchase.id);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') window.location.assign(session.payment_url);
+      else await Linking.openURL(session.payment_url);
+    } catch (e) { setError(message(e)); await loadPayments(); }
+    finally { operation.current = false; setBusy(false); }
+  };
+
+  const cancelPending = async () => {
+    if (!pendingPurchase || operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await cancelPendingPayment(pendingPurchase.id);
+      setNotice(tr('Pending checkout cancelled. You can now choose another plan.'));
+      await loadPayments();
+    } catch (e) { setError(message(e)); await loadPayments(); }
     finally { operation.current = false; setBusy(false); }
   };
 
@@ -167,6 +195,13 @@ export function SubscriptionPricing({ context }: { context: 'b2c' | 'b2b' }) {
           <Btn label={tr('Dismiss')} variant="muted" onPress={() => router.replace(path as never)} />
         </View>}
         {params.checkout === 'cancel' && <Txt size={13}>{tr('Checkout cancelled. Refresh your payment history to check payment status.')}</Txt>}
+        {pendingPurchase && <View style={{ ...panel, borderWidth: 2, borderColor: accent }}>
+          <Txt size={17} weight="700">{tr('Finish or cancel your current payment')}</Txt>
+          <Txt size={13} color={t.mut}>{tr('A payment is still in progress. To protect you from duplicate charges, choose one option below before starting another purchase.')}</Txt>
+          <Txt size={14} weight="600">{pendingPurchase.package_name || tr('Subscription')} · {money(pendingPurchase.amount, pendingPurchase.currency)} · {tr(humanize(pendingPurchase.billing_cycle ?? ''))}</Txt>
+          <Btn label={tr('Return to secure checkout')} disabled={busy} onPress={() => void resumePending()} />
+          <Btn label={tr('Cancel this payment')} disabled={busy} variant="muted" onPress={() => void cancelPending()} />
+        </View>}
         {packages === null && <ActivityIndicator accessibilityLabel={tr('loading plans…')} />}
         {catalogError && <View style={panel}><Txt color={danger}>{catalogError}</Txt><Btn label={tr('try again')} onPress={() => void loadCatalog()} /></View>}
         {packages !== null && !catalogError && rows.length === 0 && <Txt color={t.mut}>{tr('No published offers are available right now.')}</Txt>}
@@ -180,7 +215,7 @@ export function SubscriptionPricing({ context }: { context: 'b2c' | 'b2b' }) {
               && (!row.offer || current.billing_cycle === row.offer.billing_cycle)
               && !(row.id === 'candidate_plus_pass' && canPrepayPass);
             const prepayPass = row.id === 'candidate_plus_pass' && canPrepayPass;
-            const disabled = !!row.offer && (!commercialEnabled(context) || !copy.cta || isCurrent || (paidCurrent && !prepayPass) || pending || busy || (signedIn && (current === undefined || !!accountError)));
+            const disabled = !!row.offer && (!commercialEnabled(context) || !copy.cta || isCurrent || (paidCurrent && !prepayPass) || checkoutLocked || pending || busy || (signedIn && (current === undefined || !!accountError)));
             // AED comparisons apply only to the agreed USD totals, never to a changed server price.
             const agreed = { candidate_plus_monthly: 12, candidate_plus_pass: 27, employer_hiring_plus: 29, employer_hiring_team: 79 };
             const aed = row.offer && Number(row.offer.amount) === agreed[row.id as keyof typeof agreed] ? copy.aed : null;
