@@ -38,6 +38,11 @@ export class ApiError extends Error {
   get isUnauthorized(): boolean {
     return this.status === 401;
   }
+
+  /** True when the request reached the API and the API itself failed. */
+  get isServerError(): boolean {
+    return this.status >= 500;
+  }
 }
 
 export type QueryValue = string | number | boolean | undefined | null | (string | number)[];
@@ -253,7 +258,13 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     const bodyRetry = (payload as { retry_after?: unknown } | null)?.retry_after;
     const retry = Number.isFinite(seconds) ? seconds : Number.isFinite(date) ? Math.ceil((date - Date.now()) / 1000)
       : typeof bodyRetry === 'number' ? bodyRetry : NaN;
-    throw new ApiError(res.status, errorMessageFrom(payload, `Request failed (${res.status})`), payload,
+    // A 5xx body describes the backend's internals ("connection refused" and
+    // the like), which the user cannot act on; keep it on `payload` for logs.
+    const message =
+      res.status >= 500
+        ? 'The server could not complete this request. Please try again in a moment.'
+        : errorMessageFrom(payload, `Request failed (${res.status})`);
+    throw new ApiError(res.status, message, payload,
       Number.isFinite(retry) ? Math.max(0, retry) : null);
   }
   return payload as T;

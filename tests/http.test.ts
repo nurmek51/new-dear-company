@@ -142,6 +142,33 @@ describe('request()', () => {
   });
 });
 
+describe('server faults', () => {
+  it('hides the backend internals behind a message the user can act on', async () => {
+    // drf-standardized-errors renders 5xx as JSON too; the detail names Redis.
+    const body = { type: 'server_error', errors: [{ code: 'error', detail: 'Error 111 connecting to redis:6379. Connection refused.', attr: null }] };
+    fetchMock.mockResolvedValue(jsonResponse(body, 500));
+
+    const err = await expectApiError(request('/api/v1/auth/registration/', { method: 'POST', body: {}, anonymous: true }));
+
+    expect(err.status).toBe(500);
+    expect(err.isServerError).toBe(true);
+    expect(err.message).toMatch(/server could not complete/i);
+    expect(err.message).not.toMatch(/redis/i);
+    expect(err.payload).toEqual(body);
+  });
+
+  it('still reads field errors out of a 400 in the standardized envelope', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ type: 'validation_error', errors: [{ code: 'invalid', detail: 'Enter a valid email address.', attr: 'email' }] }, 400),
+    );
+
+    const err = await expectApiError(request('/api/v1/auth/registration/', { method: 'POST', body: {}, anonymous: true }));
+
+    expect(err.isServerError).toBe(false);
+    expect(err.message).toBe('email: Enter a valid email address.');
+  });
+});
+
 describe('buildQuery (spec §2.3 comma-separated params)', () => {
   it('joins arrays with commas and skips empty values', () => {
     expect(buildQuery({ q: 'backend', grade: ['senior', 'lead'], work_format: [], page: 2, x: undefined, y: null, z: '' }))

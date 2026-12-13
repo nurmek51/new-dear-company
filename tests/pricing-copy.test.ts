@@ -3,9 +3,9 @@ import { offerCopy } from '@/widgets/subscription-pricing/offerCopy';
 import dict from '@/shared/i18n/dict.json';
 
 describe('approved commercial copy', () => {
-  it('retains all six presentations and leaves the unspecified Monthly CTA unresolved', () => {
+  it('retains all six presentations and provides a Monthly CTA', () => {
     expect(Object.keys(offerCopy)).toHaveLength(6);
-    expect(offerCopy.candidate_plus_monthly.cta).toBeUndefined();
+    expect(offerCopy.candidate_plus_monthly.cta).toBe('Get Plus monthly');
     expect(offerCopy.candidate_plus_pass.cta).toBe('Get the 3-Month Pass');
     expect(offerCopy.candidate_free.subtitle).toBe('Start your search today, no card needed');
   });
