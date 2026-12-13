@@ -7,16 +7,17 @@ import { useT } from '@/shared/lib/useT';
 import { link, useTheme } from '@/shared/theme';
 import { Txt } from '@/shared/ui';
 import { AuthCanvas, AuthCta, AuthField, CatMark, ErrorLine, Highlight, TextLink } from '@/pages/sign-in';
+import { extractKey, keyFromParams } from '../lib/verificationKey';
 
 type Phase = 'idle' | 'verifying' | 'done' | 'failed';
 
-/** /verify-email?key=… → POST /api/v1/auth/registration/verify-email/ (spec §1.2). */
+/** /verify-email?token=… (or ?key=) → POST /api/v1/auth/registration/verify-email/ (spec §1.2). */
 export function VerifyEmailPage() {
   const t = useTheme();
   const tr = useT();
   const router = useRouter();
-  const params = useLocalSearchParams<{ key?: string | string[] }>();
-  const urlKey = Array.isArray(params.key) ? params.key[0] : params.key;
+  const params = useLocalSearchParams<{ token?: string | string[]; key?: string | string[]; code?: string | string[] }>();
+  const urlKey = keyFromParams(params);
 
   const [key, setKey] = useState(urlKey ?? '');
   const [phase, setPhase] = useState<Phase>('idle');
@@ -42,8 +43,12 @@ export function VerifyEmailPage() {
           e instanceof ApiError
             ? e.isNetworkError
               ? tr('could not reach the server. check your connection and try again.')
-              : e.message
-            : tr('could not verify this key. it may have expired.'),
+              : // The API answers an unknown or spent key with a bare 404
+                // "Not found.", which tells the reader nothing.
+                e.status === 404 || e.status === 400
+                ? tr('this link is no longer valid — it may have been used already or expired.')
+                : e.message
+            : tr('could not verify this link. it may have expired.'),
         );
       }
     },
@@ -118,7 +123,7 @@ export function VerifyEmailPage() {
                 ? tr('checking your key…')
                 : urlKey
                   ? tr('we are verifying the key from your link.')
-                  : tr('open the link we e-mailed you — or paste the key from that link here.')}
+                  : tr('open the link we e-mailed you — or paste that link here.')}
             </Txt>
           </>
         )}
@@ -129,9 +134,19 @@ export function VerifyEmailPage() {
           <AuthCta label={tr('sign in →')} enabled onPress={() => router.replace('/sign-in' as never)} />
         ) : (
           <>
-            <AuthField value={key} onChangeText={setKey} placeholder={tr('verification key')} onSubmitEditing={() => verify(key)} />
+            <AuthField
+              value={key}
+              onChangeText={setKey}
+              placeholder={tr('paste the link from the e-mail')}
+              onSubmitEditing={() => verify(extractKey(key))}
+            />
             <ErrorLine text={error} />
-            <AuthCta label={phase === 'verifying' ? tr('verifying…') : tr('verify →')} enabled={!!key.trim()} busy={phase === 'verifying'} onPress={() => verify(key)} />
+            <AuthCta
+              label={phase === 'verifying' ? tr('verifying…') : tr('verify →')}
+              enabled={!!extractKey(key)}
+              busy={phase === 'verifying'}
+              onPress={() => verify(extractKey(key))}
+            />
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View style={{ flex: 1, height: 1, backgroundColor: t.chip }} />
